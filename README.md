@@ -48,7 +48,7 @@ The app sends status queries only. It never changes accessory settings. It reads
 
 - **Not detected** means Windows did not list a matching HID device. Check the receiver, the headset's PC mode switch or the mouse's USB data cable.
 - **Unavailable** means a matching device did not give a usable reading. Wake the mouse or turn on the headset, check the receiver light and refresh. If the problem persists, try closing INZONE Hub, Synapse or NGENUITY. A sleeping wireless mouse can report zero, so the app retries and hides that value. A wired zero is valid.
-- **Charge state unknown** means the mouse returned a battery level but no valid charging flag.
+- **Power unknown** means the device returned a battery level but no valid charging or cable flag.
 - **HID scan failed** means Windows could not list the interfaces. Refresh after devices finish connecting.
 
 ## Build and test
