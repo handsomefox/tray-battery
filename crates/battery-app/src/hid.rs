@@ -26,8 +26,8 @@ use windows_sys::Win32::{
 };
 
 use crate::{
-    drivers::{Battery, Probe, Target},
-    monitor::{Reading, Samples},
+    drivers::{Connection, Probe, Target, playstation},
+    monitor::{Identity, Reading, Samples, Status},
 };
 
 pub(crate) fn paths() -> Option<Vec<Vec<u16>>> {
@@ -200,34 +200,109 @@ impl Feature {
     }
 }
 
-fn sample(target: &Target, path: &[u16]) -> Option<Battery> {
-    let probe = &target.probe;
-    let (handle, caps) = open(path, probe)?;
-    match probe {
-        Probe::Input {
-            usage,
-            timeout,
-            decode,
-        } => {
-            if (caps.UsagePage, caps.Usage) != *usage {
-                return None;
-            }
-            Reports { handle, caps }.receive(*timeout, |packet| decode(target.connection, packet))
+impl Reports {
+    fn serial_report(&self, id: u8) -> Option<[u8; 6]> {
+        let mut packet = vec![0u8; usize::from(self.caps.FeatureReportByteLength)];
+        *packet.first_mut()? = id;
+        let handle = self.handle.as_raw_handle();
+        // SAFETY: packet is the complete feature buffer for this open gamepad.
+        if !unsafe {
+            HidD_GetFeature(
+                handle,
+                packet.as_mut_ptr().cast(),
+                u32::from(self.caps.FeatureReportByteLength),
+            )
+        } {
+            return None;
         }
-        Probe::Reports(read) => read(&Reports { handle, caps }),
-        Probe::Feature(read) => read(&Feature { handle, caps }),
+        playstation::serial(id, &packet)
     }
 }
 
-pub(crate) fn probe_device(targets: &[Target], interfaces: &[(String, &[u16])]) -> Reading {
+fn controller(target: &Target, path: &[u16], samples: &mut Samples, enhance: &dyn Fn() -> bool) {
+    let Probe::Input {
+        serial,
+        usage,
+        timeout,
+        decode,
+    } = target.probe
+    else {
+        return;
+    };
+    let connection = target.connection;
+    let Some((handle, caps)) = open(path, &target.probe) else {
+        samples.probe(
+            properties::container(path).map(Identity::Container),
+            connection,
+            || Status::Unavailable,
+        );
+        return;
+    };
+    if (caps.UsagePage, caps.Usage) != usage {
+        return;
+    }
+    let io = Reports { handle, caps };
+    // Never request a Bluetooth feature to identify a controller. That can change its input mode.
+    let address = match connection {
+        Connection::Usb => io.serial_report(serial),
+        Connection::Bluetooth => properties::controller_address(path),
+        Connection::Wireless => None,
+    };
+    let identity = address
+        .map(Identity::Controller)
+        .or_else(|| properties::container(path).map(Identity::Container));
+    samples.probe(identity, connection, || {
+        let first = io
+            .receive(timeout, |packet| {
+                if playstation::basic(connection, packet) {
+                    Some(Status::BasicBluetooth)
+                } else {
+                    decode(connection, packet).map(Status::Battery)
+                }
+            })
+            .unwrap_or(Status::Unavailable);
+        if first == Status::BasicBluetooth && enhance() {
+            // The user opted in to enhanced DualSense reports. Discard queued
+            // basic packets and require a valid extended report before showing a level.
+            let _ = io.serial_report(serial);
+            return io
+                .receive(Duration::from_secs(1), |p| decode(connection, p))
+                .map_or(Status::BasicBluetooth, Status::Battery);
+        }
+        first
+    });
+}
+
+pub(crate) fn probe_device(
+    targets: &[Target],
+    interfaces: &[(String, &[u16])],
+    enhance: &dyn Fn() -> bool,
+) -> Reading {
     let mut samples = Samples::default();
     for target in targets {
         for (id, path) in interfaces {
-            if id.contains(target.id) {
-                samples.probe(properties::container(path), target.connection, || {
-                    sample(target, path)
-                });
+            if !id.contains(target.id) {
+                continue;
             }
+            if matches!(target.probe, Probe::Input { .. }) {
+                controller(target, path, &mut samples, enhance);
+                continue;
+            }
+            samples.probe(
+                properties::container(path).map(Identity::Container),
+                target.connection,
+                || {
+                    let Some((handle, caps)) = open(path, &target.probe) else {
+                        return Status::Unavailable;
+                    };
+                    match target.probe {
+                        Probe::Reports(read) => read(&Reports { handle, caps }),
+                        Probe::Feature(read) => read(&Feature { handle, caps }),
+                        Probe::Input { .. } => None,
+                    }
+                    .into()
+                },
+            );
         }
     }
     samples.finish()

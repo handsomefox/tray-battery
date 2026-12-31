@@ -61,7 +61,22 @@ impl View {
         if self.menu_open {
             return String::new();
         }
-        crate::presentation::tooltip(&self.rows(), NOTIFYICONDATAW::default().szTip.len() - 1)
+        let rows: Vec<_> = self
+            .settings
+            .active()
+            .filter_map(|(device, _)| {
+                let reading = self
+                    .readings
+                    .get(&device.model)
+                    .unwrap_or(&crate::monitor::Reading::Checking);
+                reading.detected().then(|| reading.rows(device))
+            })
+            .flatten()
+            .collect();
+        if rows.is_empty() {
+            return "Tray Battery · No devices detected".into();
+        }
+        crate::presentation::tooltip(&rows, NOTIFYICONDATAW::default().szTip.len() - 1)
     }
     pub(super) fn render(&self, hwnd: HWND) {
         let tip = self.tooltip();
@@ -132,7 +147,7 @@ mod tests {
 
     fn ready(percent: u8, power: Power) -> Reading {
         Reading::Devices(vec![crate::monitor::Sample {
-            battery: Battery::new(percent, power),
+            status: Battery::new(percent, power).into(),
             connection: crate::drivers::Connection::Usb,
         }])
     }
@@ -169,5 +184,19 @@ mod tests {
         view.apply_settings(Settings::parse("tooltip:dualsense").unwrap());
         assert_eq!(view.levels(), Vec::new());
         assert!(view.tooltip().contains("35%"));
+    }
+
+    #[test]
+    fn tooltip_omits_missing_devices_but_menu_keeps_them() {
+        let mut view = View::new(Settings::parse("inzone-h9-ii\ntooltip:dualsense").unwrap());
+        view.readings = [
+            (Model::Inzone, ready(85, Power::NotCharging)),
+            (Model::DualSense, Reading::Missing),
+        ]
+        .into();
+        assert_eq!(view.tooltip(), "INZONE: USB · 85% · Not charging");
+        assert_eq!(view.rows().len(), 2);
+        view.readings.insert(Model::Inzone, Reading::Missing);
+        assert_eq!(view.tooltip(), "Tray Battery · No devices detected");
     }
 }

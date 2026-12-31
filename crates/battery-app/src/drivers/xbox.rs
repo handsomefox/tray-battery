@@ -8,7 +8,7 @@ pub(crate) enum Slot {
     Wired,
     Unknown,
     Wireless(Level),
-    Bluetooth(Percentage),
+    Bluetooth(Option<Percentage>),
 }
 
 #[derive(Clone, Copy)]
@@ -26,12 +26,21 @@ impl Gamepads {
     }
 
     // XInput has no device path. Never infer slot order from HID enumeration.
-    fn with_bluetooth(mut self, readings: &[Percentage]) -> Self {
-        if let [percent] = readings
-            && self.players().count() == 1
-            && let Some(slot) = self.0.iter_mut().find(|s| **s != Slot::Absent)
-        {
-            *slot = Slot::Bluetooth(*percent);
+    fn with_bluetooth(mut self, readings: &[Option<Percentage>]) -> Self {
+        match (self.players().count(), readings) {
+            // A connected BLE controller can have no XInput battery slot at all.
+            // Use scan order only when there are no player numbers to preserve.
+            (0, _) => {
+                for (slot, reading) in self.0.iter_mut().zip(readings) {
+                    *slot = Slot::Bluetooth(*reading);
+                }
+            }
+            (1, [Some(percent)]) => {
+                if let Some(slot) = self.0.iter_mut().find(|s| **s != Slot::Absent) {
+                    *slot = Slot::Bluetooth(Some(*percent));
+                }
+            }
+            _ => {}
         }
         self
     }
@@ -44,12 +53,14 @@ impl Gamepads {
         if let Some(level) = levels.min() {
             return Some(Charge::Coarse(level));
         }
-        self.0.into_iter().find_map(|slot| match slot {
-            Slot::Bluetooth(value) => {
-                Some(Charge::Numeric(Battery::measured(value, Power::Unknown)))
-            }
-            _ => None,
-        })
+        self.0
+            .into_iter()
+            .filter_map(|slot| match slot {
+                Slot::Bluetooth(value) => value,
+                _ => None,
+            })
+            .min()
+            .map(|value| Charge::Numeric(Battery::measured(value, Power::Unknown)))
     }
 
     pub(crate) fn players(self) -> impl Iterator<Item = (usize, Slot)> {
@@ -104,17 +115,16 @@ pub(super) const DEVICE: super::Device = super::Device {
     }),
 };
 
-// Microsoft BLE gamepad collections, including Series, One S and Elite Series 2.
-#[cfg(any(windows, test))]
-pub(crate) fn bluetooth_gamepad(id: &str) -> bool {
-    const PRODUCTS: [&str; 3] = [
-        "vid_045e&pid_0b13&",
-        "vid_045e&pid_0b20&",
-        "vid_045e&pid_0b22&",
-    ];
-    id.contains("{00001812-0000-1000-8000-00805f9b34fb}")
-        && id.contains("&ig_")
-        && PRODUCTS.iter().any(|product| id.contains(product))
+// Windows exposes the BLE HID service even when no XInput slot is assigned.
+pub(crate) fn bluetooth_service(id: &str) -> bool {
+    const HID_SERVICE: &str =
+        r"bthledevice\{00001812-0000-1000-8000-00805f9b34fb}_dev_vid&02045e_pid&";
+    // Series, One S and Elite Series 2.
+    matches!(
+        id.strip_prefix(HID_SERVICE)
+            .and_then(|tail| tail.split_once('_')),
+        Some(("0b13" | "0b20" | "0b22", _))
+    )
 }
 
 #[cfg(test)]
@@ -146,7 +156,7 @@ mod tests {
 
     #[test]
     fn bluetooth_never_guesses_between_players() {
-        let active = Percentage::new(99).unwrap();
+        let active = Percentage::new(99);
         let mut slots = [Slot::Absent; 4];
         slots[2] = Slot::Wired;
         let single = Gamepads(slots);
@@ -170,11 +180,26 @@ mod tests {
         assert_eq!(Percentage::new(101), None);
     }
     #[test]
-    fn identifies_ble_gamepad_collection_only() {
-        let id = r"hid#{00001812-0000-1000-8000-00805f9b34fb}&dev&vid_045e&pid_0b13&rev_0523&example&ig_00#";
-        assert!(bluetooth_gamepad(id));
-        for field in ["00001812", "045e", "0b13", "ig_"] {
-            assert!(!bluetooth_gamepad(&id.replace(field, "other")));
+    fn identifies_ble_hid_service_only() {
+        let id = r"bthledevice\{00001812-0000-1000-8000-00805f9b34fb}_dev_vid&02045e_pid&0b13_rev&0523_example";
+        assert!(bluetooth_service(id));
+        for field in ["00001812", "045e", "0b13"] {
+            assert!(!bluetooth_service(&id.replace(field, "other")));
         }
+    }
+
+    #[test]
+    fn bluetooth_still_reports_when_all_slots_are_absent() {
+        let empty = Gamepads([Slot::Absent; 4]);
+        assert!(!crate::monitor::Reading::Gamepads(empty).detected());
+        let pads = empty.with_bluetooth(&[Percentage::new(97)]);
+        let rows = crate::monitor::Reading::Gamepads(pads).rows(DEVICE);
+        assert_eq!(rows[0].status, "Bluetooth · 97%");
+        let pads = empty.with_bluetooth(&[Percentage::new(97), None, Percentage::new(43)]);
+        assert_eq!(pads.players().count(), 3);
+        assert_eq!(
+            pads.lowest(),
+            Battery::new(43, Power::Unknown).map(Charge::Numeric)
+        );
     }
 }

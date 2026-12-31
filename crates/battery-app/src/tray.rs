@@ -54,6 +54,7 @@ struct View {
     readings: crate::monitor::Readings,
     frame: Frame,
     menu_open: bool,
+    check_reconnect: bool,
 }
 
 impl View {
@@ -61,6 +62,7 @@ impl View {
         Self {
             frame: Frame::default(),
             menu_open: false,
+            check_reconnect: false,
             readings: crate::monitor::Readings::new(),
             settings,
         }
@@ -68,6 +70,9 @@ impl View {
     fn apply_settings(&mut self, settings: Settings) {
         self.readings
             .retain(|model, _| settings.active().any(|(d, _)| d.model == *model));
+        if self.settings.enhanced != settings.enhanced {
+            self.check_reconnect = !settings.enhanced;
+        }
         self.settings = settings;
         self.frame = Frame::default();
     }
@@ -107,9 +112,20 @@ impl State {
         self.snapshot().render(hwnd);
         let Some(action) = selected else { return };
         match action {
-            Action::Device(device, mode) => {
+            Action::Device(..) | Action::Enhance => {
                 let mut settings = current.settings.clone();
-                settings.set(device, mode);
+                if let Action::Device(device, mode) = action {
+                    settings.set(device, mode);
+                } else {
+                    if !settings.enhanced
+                        && !confirm(
+                            "Enable enhanced Bluetooth reports for Sony DualSense?\n\nTray Battery will request battery data each time a monitored DualSense connects. This changes the input format for all games. Some games may stop recognizing the controller.\n\nTo restore basic mode, turn this setting off and reconnect the controller.",
+                        )
+                    {
+                        return;
+                    }
+                    settings.enhanced = !settings.enhanced;
+                }
                 if settings == current.settings {
                     return;
                 }
@@ -157,9 +173,16 @@ unsafe extern "system" fn window(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                 return 0;
             }
             UPDATED | WM_SETTINGCHANGE => {
-                state.snapshot().refresh_icon(hwnd);
+                let view = state.snapshot();
+                view.refresh_icon(hwnd);
+                if msg == UPDATED && w != 0 && !view.settings.enhanced {
+                    inform(
+                        "A DualSense is still sending enhanced Bluetooth reports. You may need to disconnect and reconnect it to restore basic mode.",
+                    );
+                }
                 return 0;
             }
+
             WM_DESTROY => {
                 // SAFETY: this window owns the GUI thread's message loop.
                 unsafe { PostQuitMessage(0) };
@@ -229,22 +252,25 @@ pub(super) fn run() -> io::Result<()> {
     let address = hwnd as usize;
     std::thread::spawn(move || {
         loop {
-            let devices = state.view.lock().unwrap().settings.monitored();
-            let readings = crate::monitor::poll(&devices);
-            {
+            let settings = state.view.lock().unwrap().settings.clone();
+            let readings = crate::monitor::poll(&settings.monitored(), || {
+                let current = &state.view.lock().unwrap().settings;
+                settings.enhanced && *current == settings
+            });
+            let reconnect = {
                 let mut view = state.view.lock().unwrap();
-                if !view
-                    .settings
-                    .active()
-                    .map(|(d, _)| d.model)
-                    .eq(devices.iter().map(|d| d.model))
-                {
+                if view.settings != settings {
                     continue;
                 }
                 view.readings = readings;
-            }
-            // SAFETY: PostMessage accepts a cross-thread window ID, with no borrowed payload.
-            unsafe { PostMessageW(address as HWND, UPDATED, 0, 0) };
+                std::mem::take(&mut view.check_reconnect)
+                    && view
+                        .readings
+                        .get(&crate::drivers::Model::DualSense)
+                        .is_some_and(Reading::enhanced_bluetooth)
+            };
+            // SAFETY: only the window ID and a boolean flag cross threads.
+            unsafe { PostMessageW(address as HWND, UPDATED, usize::from(reconnect), 0) };
             let _ = requests.recv_timeout(POLL_INTERVAL);
         }
     });

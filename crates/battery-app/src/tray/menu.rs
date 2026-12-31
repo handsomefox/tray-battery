@@ -13,6 +13,7 @@ use windows_sys::Win32::{
 #[derive(Clone, Copy)]
 pub(super) enum Action {
     Refresh,
+    Enhance,
     Exit,
     Startup,
     Update,
@@ -98,6 +99,19 @@ pub(super) fn popup(hwnd: HWND, view: &View, startup: &Startup) -> Option<Action
     item(menu, MF_SEPARATOR, 0, "");
     commands.add(menu, MF_STRING, Action::Refresh, "&Refresh now");
     options(&mut commands, menu, &view.settings);
+    if let Some(settings) = submenu(menu, "&Settings") {
+        let flags = if view.settings.enhanced {
+            MF_CHECKED
+        } else {
+            MF_STRING
+        };
+        commands.add(
+            settings,
+            flags,
+            Action::Enhance,
+            "Enhanced &DualSense Bluetooth reports",
+        );
+    }
     let (label, checked) = startup.menu();
     commands.add(
         menu,

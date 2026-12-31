@@ -3,7 +3,7 @@
 mod dualsense;
 mod dualshock;
 mod hyperx;
-mod playstation;
+pub(crate) mod playstation;
 mod razer;
 mod sony;
 pub(crate) mod xbox;
@@ -116,6 +116,7 @@ impl std::fmt::Display for Battery {
 #[cfg(windows)]
 pub(crate) enum Probe {
     Input {
+        serial: u8,
         usage: (u16, u16),
         timeout: std::time::Duration,
         decode: fn(Connection, &[u8]) -> Option<Battery>,
@@ -175,7 +176,7 @@ pub(crate) struct Device {
 pub(crate) enum Source {
     /// Tried in order. The first successful interface in each Windows device container wins.
     Hid(&'static [Target]),
-    Gamepads(fn(&[Percentage]) -> xbox::Gamepads),
+    Gamepads(fn(&[Option<Percentage>]) -> xbox::Gamepads),
 }
 
 pub(crate) const DEVICES: &[Device] = &[

@@ -29,22 +29,22 @@ pub(super) const DEVICE: super::Device = super::Device {
         super::Target {
             id: "vid_054c&pid_05c4",
             connection: Connection::Usb,
-            probe: playstation::input(decode),
+            probe: playstation::input(Report::DualShock, decode),
         },
         super::Target {
             id: "vid_054c&pid_09cc",
             connection: Connection::Usb,
-            probe: playstation::input(decode),
+            probe: playstation::input(Report::DualShock, decode),
         },
         super::Target {
             id: "vid&0002054c_pid&05c4",
             connection: Connection::Bluetooth,
-            probe: playstation::input(decode),
+            probe: playstation::input(Report::DualShock, decode),
         },
         super::Target {
             id: "vid&0002054c_pid&09cc",
             connection: Connection::Bluetooth,
-            probe: playstation::input(decode),
+            probe: playstation::input(Report::DualShock, decode),
         },
     ]),
 };

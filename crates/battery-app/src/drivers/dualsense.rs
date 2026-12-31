@@ -1,5 +1,4 @@
-//! Passive `DualSense` input. Never switch the controller into enhanced mode:
-//! changing Bluetooth reports under a running game can break its input.
+//! Normal scans leave the controller in its current Bluetooth mode.
 use super::{Battery, Connection, Power};
 
 use super::playstation::{self, Report};
@@ -27,12 +26,12 @@ pub(super) const DEVICE: super::Device = super::Device {
         super::Target {
             id: "vid_054c&pid_0ce6",
             connection: Connection::Usb,
-            probe: playstation::input(decode),
+            probe: playstation::input(Report::DualSense, decode),
         },
         super::Target {
             id: "vid&0002054c_pid&0ce6",
             connection: Connection::Bluetooth,
-            probe: playstation::input(decode),
+            probe: playstation::input(Report::DualSense, decode),
         },
     ]),
 };
@@ -48,12 +47,12 @@ pub(super) const EDGE: super::Device = super::Device {
         super::Target {
             id: "vid_054c&pid_0df2",
             connection: Connection::Usb,
-            probe: playstation::input(decode),
+            probe: playstation::input(Report::DualSense, decode),
         },
         super::Target {
             id: "vid&0002054c_pid&0df2",
             connection: Connection::Bluetooth,
-            probe: playstation::input(decode),
+            probe: playstation::input(Report::DualSense, decode),
         },
     ]),
 };

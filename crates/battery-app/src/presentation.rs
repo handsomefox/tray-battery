@@ -1,7 +1,7 @@
 //! Labels shared by the tray menu and the Windows tooltip.
 use crate::{
     drivers::{Device, xbox::Slot},
-    monitor::Reading,
+    monitor::{Reading, Status},
 };
 
 pub(crate) struct Row {
@@ -31,10 +31,13 @@ impl Reading {
                     .iter()
                     .enumerate()
                     .map(|(index, sample)| {
-                        let (status, compact) = sample.battery.map_or_else(
-                            || ("Unavailable".into(), "—".into()),
-                            |b| (b.to_string(), b.label()),
-                        );
+                        let (status, compact) = match sample.status {
+                            Status::Battery(b) => (b.to_string(), b.label()),
+                            Status::BasicBluetooth => {
+                                ("Basic mode, no battery data".into(), "Basic mode".into())
+                            }
+                            Status::Unavailable => ("Unavailable".into(), "—".into()),
+                        };
                         Row::new(
                             device,
                             (samples.len() > 1).then_some(index + 1),
@@ -50,7 +53,8 @@ impl Reading {
                     .players()
                     .filter_map(|(player, slot)| {
                         let (status, compact) = match slot {
-                            Slot::Bluetooth(percent) => {
+                            Slot::Bluetooth(None) => ("Bluetooth · Unavailable".into(), "—".into()),
+                            Slot::Bluetooth(Some(percent)) => {
                                 let label = format!("{}%", percent.get());
                                 (format!("Bluetooth · {label}"), label)
                             }
@@ -138,11 +142,11 @@ mod tests {
     fn two_controllers_keep_transport_and_charge_separate() {
         let device = DEVICES.iter().find(|d| d.key == "dualsense").unwrap();
         let wired = Sample {
-            battery: Battery::new(75, Power::Charging),
+            status: Battery::new(75, Power::Charging).into(),
             connection: Connection::Usb,
         };
         let wireless = Sample {
-            battery: Battery::new(35, Power::OnBattery),
+            status: Battery::new(35, Power::OnBattery).into(),
             connection: Connection::Bluetooth,
         };
         let reading = Reading::Devices(vec![wired, wireless]);
@@ -155,7 +159,10 @@ mod tests {
             Reading::Devices(vec![wired]).rows(*device)[0].name,
             "Sony DualSense"
         );
-        assert_eq!(reading.battery(), wireless.battery.map(Charge::Numeric));
+        assert_eq!(
+            reading.battery(),
+            wireless.status.battery().map(Charge::Numeric)
+        );
     }
 
     #[test]

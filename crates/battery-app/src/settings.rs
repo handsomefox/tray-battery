@@ -27,10 +27,14 @@ impl Mode {
     }
 }
 
+const ENHANCED: &str = "enhanced:dualsense";
 const TOOLTIP_PREFIX: &str = "tooltip:";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Settings([Mode; DEVICES.len()]);
+pub(crate) struct Settings {
+    modes: [Mode; DEVICES.len()],
+    pub(crate) enhanced: bool,
+}
 
 #[cfg(windows)]
 fn directory() -> io::Result<PathBuf> {
@@ -40,7 +44,10 @@ fn directory() -> io::Result<PathBuf> {
 
 impl Settings {
     fn from_catalog(mode: impl Fn(&Device) -> Mode) -> Self {
-        Self(std::array::from_fn(|i| mode(&DEVICES[i])))
+        Self {
+            modes: std::array::from_fn(|i| mode(&DEVICES[i])),
+            enhanced: false,
+        }
     }
 
     #[cfg(windows)]
@@ -66,12 +73,13 @@ impl Settings {
                 })
                 .unwrap_or(Mode::Off)
         });
+        settings.enhanced = data.lines().any(|line| line == ENHANCED);
         if settings.active().next().is_none() {
             return Err(io::Error::other("No known device in devices.txt"));
         }
         // Preserve monitoring if a hand-edited file requests too many meter rows.
         for mode in settings
-            .0
+            .modes
             .iter_mut()
             .filter(|m| **m == Mode::Icon)
             .skip(MAX_ROWS)
@@ -82,7 +90,7 @@ impl Settings {
     }
 
     pub(crate) fn entries(&self) -> impl Iterator<Item = (Device, Mode)> {
-        DEVICES.iter().copied().zip(self.0)
+        DEVICES.iter().copied().zip(self.modes)
     }
 
     pub(crate) fn active(&self) -> impl Iterator<Item = (Device, Mode)> {
@@ -107,7 +115,7 @@ impl Settings {
             return;
         }
         if let Some(index) = DEVICES.iter().position(|other| other.model == device.model) {
-            self.0[index] = mode;
+            self.modes[index] = mode;
         }
     }
 
@@ -118,6 +126,7 @@ impl Settings {
                 Mode::Icon => Some(d.key.to_owned()),
                 Mode::Off => None,
             })
+            .chain(self.enhanced.then(|| ENHANCED.to_owned()))
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -209,5 +218,16 @@ mod tests {
                 .any(|line| line == "dualsense-edge")
         );
         assert!(settings.encode().contains("tooltip:dualshock-4"));
+    }
+
+    #[test]
+    fn enhanced_reports_require_explicit_opt_in() {
+        let mut settings = Settings::parse("tooltip:dualsense").unwrap();
+        assert!(!settings.enhanced);
+        settings.enhanced = true;
+        assert_eq!(Settings::parse(&settings.encode()).unwrap(), settings);
+        settings.enhanced = false;
+        assert_eq!(settings.encode(), "tooltip:dualsense");
+        assert!(!Settings::default().enhanced);
     }
 }
