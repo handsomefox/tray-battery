@@ -1,4 +1,5 @@
-use super::{DEVICES, Settings, Startup, View, updates};
+use super::{Settings, Startup, View, updates};
+use crate::settings::Mode;
 use std::ptr::null;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT},
@@ -15,7 +16,7 @@ pub(super) enum Action {
     Exit,
     Startup,
     Update,
-    Device(crate::drivers::Device),
+    Device(crate::drivers::Device, Mode),
 }
 
 // TrackPopupMenu reserves zero for dismissal. Assign one-based IDs as
@@ -32,28 +33,39 @@ impl Commands {
         self.0.get(index).copied()
     }
 }
-fn options(commands: &mut Commands, menu: HMENU, settings: &Settings) {
-    // SAFETY: on successful insertion the parent owns this submenu.
+fn submenu(parent: HMENU, label: &str) -> Option<HMENU> {
+    // SAFETY: on successful insertion the parent owns the new menu.
     let sub = unsafe { CreatePopupMenu() };
     if sub.is_null() {
-        return;
+        return None;
     }
-    for d in DEVICES {
-        let flags = if settings.includes(d) {
-            MF_CHECKED
-                | if settings.devices.len() == 1 {
-                    MF_DISABLED
-                } else {
-                    0
-                }
-        } else {
-            MF_STRING
-        };
-        commands.add(sub, flags, Action::Device(*d), d.name);
-    }
-    if !item(menu, MF_POPUP, sub as usize, "&Devices") {
+    if !item(parent, MF_POPUP, sub as usize, label) {
         // SAFETY: insertion failed so the parent did not acquire the submenu.
         unsafe { DestroyMenu(sub) };
+        return None;
+    }
+    Some(sub)
+}
+
+fn options(commands: &mut Commands, menu: HMENU, settings: &Settings) {
+    let Some(devices) = submenu(menu, "&Devices") else {
+        return;
+    };
+    for (device, current) in settings.entries() {
+        let label = format!("{}\t{}", device.name, current.label());
+        let Some(choices) = submenu(devices, &label) else {
+            continue;
+        };
+        for mode in Mode::ALL {
+            let flags = if current == mode {
+                MF_CHECKED
+            } else if mode == Mode::Off && !settings.can_disable(device) {
+                MF_DISABLED
+            } else {
+                MF_STRING
+            };
+            commands.add(choices, flags, Action::Device(device, mode), mode.label());
+        }
     }
 }
 
@@ -71,7 +83,12 @@ pub(super) fn popup(hwnd: HWND, view: &View, startup: &Startup) -> Option<Action
     }
     let mut commands = Commands::default();
     for row in &view.rows() {
-        item(menu, MF_DISABLED, 0, row);
+        item(
+            menu,
+            MF_DISABLED,
+            0,
+            &format!("{}\t{}", row.name, row.status),
+        );
     }
     item(menu, MF_SEPARATOR, 0, "");
     commands.add(menu, MF_STRING, Action::Refresh, "&Refresh now");

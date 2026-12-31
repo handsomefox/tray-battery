@@ -60,7 +60,7 @@ pub(crate) enum Level {
 }
 
 impl Level {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Empty => "Empty",
             Self::Low => "Low",
@@ -117,9 +117,28 @@ pub(crate) enum Probe {
 }
 
 #[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Connection {
+    Usb,
+    Wireless,
+    Bluetooth,
+}
+
+#[cfg(windows)]
+impl Connection {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Usb => "USB",
+            Self::Wireless => "Wireless",
+            Self::Bluetooth => "Bluetooth",
+        }
+    }
+}
+
+#[cfg(windows)]
 pub(crate) struct Target {
     pub(crate) id: &'static str,
-    pub(crate) connection: &'static str,
+    pub(crate) connection: Connection,
     pub(crate) probe: Probe,
 }
 
@@ -136,7 +155,7 @@ pub(crate) struct Device {
 #[cfg(windows)]
 #[derive(Clone, Copy)]
 pub(crate) enum Source {
-    /// Tried in order. The first successful target supplies the reading.
+    /// Tried in order. The first successful interface in each Windows device container wins.
     Hid(&'static [Target]),
     Gamepads(fn() -> xbox::Gamepads),
 }

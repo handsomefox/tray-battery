@@ -47,7 +47,7 @@ pub(super) const DEVICE: super::Device = super::Device {
     default_enabled: true,
     source: super::Source::Hid(&[super::Target {
         id: "vid_054c&pid_0fa8",
-        connection: "",
+        connection: super::Connection::Wireless,
         probe: super::Probe::Reports(|io| {
             const TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1200);
             if io.input_size() != REPORT_SIZE {

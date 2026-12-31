@@ -59,12 +59,12 @@ pub(super) const DEVICE: super::Device = super::Device {
     source: super::Source::Hid(&[
         super::Target {
             id: "vid_054c&pid_0ce6",
-            connection: "",
+            connection: super::Connection::Usb,
             probe: INPUT,
         },
         super::Target {
             id: "vid&0002054c_pid&0ce6",
-            connection: "BT · ",
+            connection: super::Connection::Bluetooth,
             probe: INPUT,
         },
     ]),

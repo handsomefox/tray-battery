@@ -1,10 +1,31 @@
+//! One visibility choice per catalog entry. The file stores stable keys,
+//! never menu indices. A bare key is the original 0.2/0.3 on-disk format.
 use crate::drivers::{DEVICES, Device};
 use std::{fs, io, path::PathBuf};
 
-#[derive(Clone)]
-pub(super) struct Settings {
-    pub(super) devices: Vec<Device>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Icon,
+    Tooltip,
+    Off,
 }
+
+impl Mode {
+    pub(crate) const ALL: [Self; 3] = [Self::Icon, Self::Tooltip, Self::Off];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Icon => "Icon and tooltip",
+            Self::Tooltip => "Tooltip only",
+            Self::Off => "Off",
+        }
+    }
+}
+
+const TOOLTIP_PREFIX: &str = "tooltip:";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Settings([Mode; DEVICES.len()]);
 
 fn directory() -> io::Result<PathBuf> {
     app_folders::app_data_dir("tray-battery")
@@ -12,75 +33,92 @@ fn directory() -> io::Result<PathBuf> {
 }
 
 impl Settings {
-    pub(super) fn load() -> io::Result<Self> {
-        let data = match fs::read_to_string(directory()?.join("devices.txt")) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
-            Err(error) => return Err(error),
-        };
-        Self::parse(&data)
+    fn from_catalog(mode: impl Fn(&Device) -> Mode) -> Self {
+        Self(std::array::from_fn(|i| mode(&DEVICES[i])))
     }
 
-    fn parse(data: &str) -> io::Result<Self> {
-        let devices: Vec<_> = DEVICES
-            .iter()
-            .copied()
-            .filter(|d| data.lines().any(|line| line == d.key))
-            .collect();
-        if devices.is_empty() {
+    pub(crate) fn load() -> io::Result<Self> {
+        match fs::read_to_string(directory()?.join("devices.txt")) {
+            Ok(text) => Self::parse(&text),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) fn parse(data: &str) -> io::Result<Self> {
+        let settings = Self::from_catalog(|device| {
+            data.lines()
+                .find_map(|line| {
+                    if line == device.key {
+                        Some(Mode::Icon)
+                    } else if line.strip_prefix(TOOLTIP_PREFIX) == Some(device.key) {
+                        Some(Mode::Tooltip)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(Mode::Off)
+        });
+        if settings.active().next().is_none() {
             return Err(io::Error::other("No known device in devices.txt"));
         }
-        Ok(Self { devices })
+        Ok(settings)
     }
 
-    pub(super) fn includes(&self, d: &Device) -> bool {
-        self.devices.iter().any(|other| other.key == d.key)
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (Device, Mode)> {
+        DEVICES.iter().copied().zip(self.0)
     }
 
-    pub(super) fn toggle(&mut self, device: Device) {
-        if self.includes(&device) && self.devices.len() == 1 {
+    pub(crate) fn active(&self) -> impl Iterator<Item = (Device, Mode)> {
+        self.entries().filter(|(_, mode)| *mode != Mode::Off)
+    }
+
+    pub(crate) fn monitored(&self) -> Vec<Device> {
+        self.active().map(|(device, _)| device).collect()
+    }
+
+    pub(crate) fn can_disable(&self, device: Device) -> bool {
+        self.active().any(|(other, _)| other.key != device.key)
+    }
+
+    pub(crate) fn set(&mut self, device: Device, mode: Mode) {
+        if mode == Mode::Off && !self.can_disable(device) {
             return;
         }
-        // Always rebuild in catalog order so row positions survive a restart.
-        self.devices = DEVICES
-            .iter()
-            .copied()
-            .filter(|d| {
-                let selected = self.includes(d);
-                if d.key == device.key {
-                    !selected
-                } else {
-                    selected
-                }
-            })
-            .collect();
+        if let Some(index) = DEVICES.iter().position(|other| other.key == device.key) {
+            self.0[index] = mode;
+        }
     }
 
-    pub(super) fn save(&self) -> io::Result<()> {
+    fn encode(&self) -> String {
+        self.entries()
+            .filter_map(|(d, mode)| match mode {
+                Mode::Tooltip => Some(format!("{TOOLTIP_PREFIX}{}", d.key)),
+                Mode::Icon => Some(d.key.to_owned()),
+                Mode::Off => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    pub(crate) fn save(&self) -> io::Result<()> {
         let dir = directory()?;
         fs::create_dir_all(&dir)?;
-        let data = self
-            .devices
-            .iter()
-            .map(|d| d.key)
-            .collect::<Vec<_>>()
-            .join("\n");
         let temp = dir.join("devices.tmp");
-        fs::write(&temp, data)?;
+        fs::write(&temp, self.encode())?;
         fs::rename(temp, dir.join("devices.txt"))
     }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self {
-            // Keep the original three rows on upgrades with no saved settings.
-            devices: DEVICES
-                .iter()
-                .copied()
-                .filter(|d| d.default_enabled)
-                .collect(),
-        }
+        Self::from_catalog(|d| {
+            if d.default_enabled {
+                Mode::Icon
+            } else {
+                Mode::Off
+            }
+        })
     }
 }
 
@@ -88,27 +126,36 @@ impl Default for Settings {
 mod tests {
     use super::*;
     #[test]
-    fn controllers_are_opt_in_and_follow_menu_order() {
-        let defaults = Settings::default();
-        let selected = Settings::parse("dualsense\nxinput").unwrap();
-        assert_eq!(selected.devices.len(), 2);
-        assert_eq!(selected.devices[0].key, "xinput");
-        assert!(
-            selected
-                .devices
-                .iter()
-                .all(|device| !defaults.includes(device))
-        );
+    fn legacy_files_keep_all_selected_rows() {
+        let settings = Settings::parse("dualsense\r\nxinput\r\n").unwrap();
+        assert_eq!(settings.encode(), "xinput\ndualsense");
+        assert!(settings.active().all(|(_, mode)| mode == Mode::Icon));
+        assert_eq!(Settings::default().active().count(), 3);
+        assert!(Settings::parse("unknown").is_err());
     }
 
     #[test]
-    fn mouse_only_and_last_device_guard() {
-        let mut settings = Settings::parse("viper-v3-pro\r\n").unwrap();
-        settings.toggle(DEVICES[1]);
-        assert_eq!(settings.devices.len(), 1);
-        assert!(settings.includes(&DEVICES[1]));
-        settings.toggle(DEVICES[0]);
-        assert!(settings.includes(&DEVICES[0]));
-        assert!(Settings::parse("unknown").is_err());
+    fn last_device_can_hide_from_icon_but_cannot_be_disabled() {
+        let mut settings = Settings::parse("viper-v3-pro").unwrap();
+        let mouse = settings.monitored()[0];
+        settings.set(mouse, Mode::Tooltip);
+        settings.set(mouse, Mode::Off);
+        assert_eq!(settings.encode(), "tooltip:viper-v3-pro");
+        assert_eq!(Settings::parse(&settings.encode()).unwrap(), settings);
+    }
+
+    #[test]
+    fn only_disabled_devices_are_excluded_from_polling() {
+        let mut settings =
+            Settings::parse("inzone-h9-ii\nviper-v3-pro\ntooltip:xinput\ntooltip:dualsense")
+                .unwrap();
+        assert_eq!(settings.monitored().len(), 4);
+        let headset = settings.monitored()[0];
+        settings.set(headset, Mode::Off);
+        assert_eq!(
+            settings.encode(),
+            "viper-v3-pro\ntooltip:xinput\ntooltip:dualsense"
+        );
+        assert_eq!(Settings::parse(&settings.encode()).unwrap(), settings);
     }
 }

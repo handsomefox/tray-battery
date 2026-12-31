@@ -116,13 +116,13 @@ pub(super) const DEVICE: super::Device = super::Device {
         super::Target {
             id: "vid_1532&pid_00c0",
 
-            connection: "USB · ",
+            connection: super::Connection::Usb,
             probe: super::Probe::Feature(|io| read(io, Link::Cable)),
         },
         super::Target {
             id: "vid_1532&pid_00c1",
 
-            connection: "Wireless · ",
+            connection: super::Connection::Wireless,
             probe: super::Probe::Feature(|io| read(io, Link::Receiver)),
         },
     ]),

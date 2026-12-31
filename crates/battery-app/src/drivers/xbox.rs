@@ -3,7 +3,7 @@
 use super::{Battery, Level, Power};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Slot {
+pub(crate) enum Slot {
     Absent,
     Wired,
     Unknown,
@@ -18,7 +18,7 @@ impl Gamepads {
     pub(crate) fn demo() -> Self {
         Self([
             Slot::Wireless(Level::Low),
-            Slot::Absent,
+            Slot::Wired,
             Slot::Wireless(Level::Full),
             Slot::Absent,
         ])
@@ -37,26 +37,12 @@ impl Gamepads {
                 power: Power::Unknown,
             })
     }
-}
 
-impl std::fmt::Display for Gamepads {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut separator = "";
-        for (index, slot) in self.0.iter().enumerate() {
-            let label = match slot {
-                Slot::Absent => continue,
-                Slot::Wired => "Wired",
-                Slot::Unknown => "Unknown",
-                Slot::Wireless(level) => level.label(),
-            };
-            write!(f, "{separator}P{} {label}", index + 1)?;
-            separator = ", ";
-        }
-        if separator.is_empty() {
-            f.write_str("Not detected")
-        } else {
-            Ok(())
-        }
+    pub(crate) fn players(self) -> impl Iterator<Item = (usize, Slot)> {
+        self.0
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, slot)| (slot != Slot::Absent).then_some((index + 1, slot)))
     }
 }
 
@@ -112,10 +98,17 @@ mod tests {
             Slot::Absent,
             Slot::Wireless(Level::Low),
         ]);
-        assert_eq!(pads.to_string(), "P1 Wired, P2 Full, P4 Low");
+        assert_eq!(
+            pads.players().collect::<Vec<_>>(),
+            [
+                (1, Slot::Wired),
+                (2, Slot::Wireless(Level::Full)),
+                (4, Slot::Wireless(Level::Low))
+            ]
+        );
         assert_eq!(pads.lowest().unwrap().to_string(), "Low");
         assert_eq!(Gamepads([Slot::Unknown; 4]).lowest(), None);
-        assert_eq!(Gamepads([Slot::Absent; 4]).to_string(), "Not detected");
+        assert_eq!(Gamepads([Slot::Absent; 4]).players().count(), 0);
         assert!(
             Level::Empty < Level::Low && Level::Low < Level::Medium && Level::Medium < Level::Full
         );

@@ -1,8 +1,6 @@
 mod icon;
 mod menu;
-use crate::{
-    drivers::DEVICES, meter::Frame, monitor::Reading, settings::Settings, startup::Startup, updates,
-};
+use crate::{meter::Frame, monitor::Reading, settings::Settings, startup::Startup, updates};
 use menu::Action;
 use std::{
     io,
@@ -55,22 +53,39 @@ struct View {
     settings: Settings,
     readings: Vec<Reading>,
     frame: Frame,
+    menu_open: bool,
 }
 
 impl View {
     fn new(settings: Settings) -> Self {
         Self {
             frame: Frame::default(),
-            readings: vec![Reading::Checking; settings.devices.len()],
+            menu_open: false,
+            readings: vec![Reading::Checking; settings.active().count()],
             settings,
         }
     }
-    fn rows(&self) -> Vec<String> {
+    fn apply_settings(&mut self, settings: Settings) {
+        // Preserve readings by device when the user hides or reorders rows.
+        self.readings = settings
+            .active()
+            .map(|(device, _)| {
+                self.settings
+                    .active()
+                    .zip(&self.readings)
+                    .find(|((old, _), _)| old.key == device.key)
+                    .map_or(Reading::Checking, |(_, reading)| reading.clone())
+            })
+            .collect();
+        self.settings = settings;
+        self.frame = Frame::default();
+    }
+
+    fn rows(&self) -> Vec<crate::monitor::Row> {
         self.settings
-            .devices
-            .iter()
+            .active()
             .zip(&self.readings)
-            .map(|(d, r)| format!("{}   {}", d.name, r))
+            .flat_map(|((device, _), reading)| reading.rows(device))
             .collect()
     }
 }
@@ -81,19 +96,34 @@ impl State {
 
     fn show_menu(&self, hwnd: HWND) {
         let startup = Startup::read();
-        let current = self.snapshot();
-        let Some(action) = menu::popup(hwnd, &current, &startup) else {
-            return;
+        // TrackPopupMenu runs a nested message loop. Timer and scan updates
+        // must leave the tooltip hidden until the menu closes.
+        let current = {
+            let mut view = self.view.lock().unwrap();
+            if view.menu_open {
+                return;
+            }
+            view.menu_open = true;
+            view.clone()
         };
+        current.render(hwnd);
+        let selected = menu::popup(hwnd, &current, &startup);
+        self.view.lock().unwrap().menu_open = false;
+        self.snapshot().render(hwnd);
+        let Some(action) = selected else { return };
         match action {
-            Action::Device(device) => {
-                let mut settings = current.settings;
-                settings.toggle(device);
+            Action::Device(device, mode) => {
+                let mut settings = current.settings.clone();
+                settings.set(device, mode);
+                if settings == current.settings {
+                    return;
+                }
                 if let Err(error) = settings.save() {
                     alert(&error.to_string());
                     return;
                 }
-                *self.view.lock().unwrap() = View::new(settings);
+                self.view.lock().unwrap().apply_settings(settings);
+                self.snapshot().refresh_icon(hwnd);
                 let _ = self.refresh.try_send(());
             }
             Action::Startup => startup.toggle(),
@@ -204,15 +234,14 @@ pub(super) fn run() -> io::Result<()> {
     let address = hwnd as usize;
     std::thread::spawn(move || {
         loop {
-            let devices = state.view.lock().unwrap().settings.devices.clone();
+            let devices = state.view.lock().unwrap().settings.monitored();
             let readings = crate::monitor::poll(&devices);
             {
                 let mut view = state.view.lock().unwrap();
                 if !view
                     .settings
-                    .devices
-                    .iter()
-                    .map(|d| d.key)
+                    .active()
+                    .map(|(d, _)| d.key)
                     .eq(devices.iter().map(|d| d.key))
                 {
                     continue;

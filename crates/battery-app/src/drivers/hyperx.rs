@@ -59,7 +59,7 @@ pub(super) const DEVICE: super::Device = super::Device {
     default_enabled: true,
     source: super::Source::Hid(&[super::Target {
         id: "vid_03f0&pid_05b7&mi_03",
-        connection: "",
+        connection: super::Connection::Wireless,
         probe: super::Probe::Reports(|io| {
             const TIMEOUT: std::time::Duration = std::time::Duration::from_millis(600);
             if io.input_size() <= LEVEL {

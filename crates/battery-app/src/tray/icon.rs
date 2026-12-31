@@ -51,38 +51,44 @@ impl View {
         self.render(hwnd);
     }
     fn levels(&self) -> Vec<Option<crate::drivers::Battery>> {
-        self.readings.iter().map(|r| r.battery()).collect()
+        self.settings
+            .active()
+            .zip(&self.readings)
+            .filter(|((_, mode), _)| *mode == crate::settings::Mode::Icon)
+            .map(|(_, reading)| reading.battery())
+            .collect()
     }
     fn tooltip(&self) -> String {
-        let tip = self
-            .settings
-            .devices
+        if self.menu_open {
+            return String::new();
+        }
+        let rows = self.rows();
+        let capacity = NOTIFYICONDATAW::default().szTip.len() - 1;
+        let full = rows
             .iter()
-            .zip(&self.readings)
-            .map(|(d, r)| format!("{}  {}", d.short, r))
+            .map(|row| format!("{}: {}", row.short, row.status))
             .collect::<Vec<_>>()
             .join("\n");
-        if tip.encode_utf16().count() < NOTIFYICONDATAW::default().szTip.len() {
-            return tip;
+        if full.encode_utf16().count() <= capacity {
+            return full;
         }
-        // Keep every device visible when verbose readings exceed the shell limit.
-        self.settings
-            .devices
-            .iter()
-            .zip(&self.readings)
-            .map(|(d, r)| {
-                let value = match r {
-                    crate::monitor::Reading::Gamepads(pads) => pads
-                        .lowest()
-                        .map_or_else(|| "See menu".into(), |b| format!("Lowest {b}")),
-                    _ => r
-                        .battery()
-                        .map_or_else(|| r.to_string(), |b| b.level().to_string()),
-                };
-                format!("{}  {value}", d.short)
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        let mut compact = String::new();
+        for row in rows {
+            let line = format!("{}: {}", row.short, row.compact);
+            let separator = if compact.is_empty() { "" } else { "\n" };
+            if compact.encode_utf16().count() + line.encode_utf16().count() + separator.len()
+                > capacity
+            {
+                while compact.encode_utf16().count() + 2 > capacity {
+                    compact.pop();
+                }
+                compact.push_str("\n…");
+                break;
+            }
+            compact.push_str(separator);
+            compact.push_str(&line);
+        }
+        compact
     }
     pub(super) fn render(&self, hwnd: HWND) {
         let tip = self.tooltip();
@@ -139,5 +145,55 @@ fn icon(hwnd: HWND, handle: HICON, tip: &str) -> bool {
         notify(NIM_DELETE)
     } else {
         notify(NIM_MODIFY) || notify(NIM_ADD)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        drivers::{Battery, Power},
+        monitor::Reading,
+        settings::Settings,
+    };
+
+    fn ready(percent: u8, power: Power) -> Reading {
+        Reading::Devices(vec![crate::monitor::Sample {
+            battery: Battery::new(percent, power).unwrap(),
+            connection: crate::drivers::Connection::Usb,
+        }])
+    }
+
+    #[test]
+    fn controller_on_hover_does_not_take_a_row_or_animate() {
+        let mut view =
+            View::new(Settings::parse("inzone-h9-ii\nviper-v3-pro\ntooltip:dualsense").unwrap());
+        view.readings = vec![
+            ready(86, Power::OnBattery),
+            ready(65, Power::NotCharging),
+            ready(35, Power::Charging),
+        ];
+        assert_eq!(view.levels().len(), 2);
+        assert!(!meter::animates(&view.levels()));
+        assert!(view.tooltip().contains("DualSense: 35% · Charging"));
+        assert_eq!(view.rows().len(), 3);
+        view.menu_open = true;
+        assert_eq!(view.tooltip(), "");
+        view.menu_open = false;
+
+        view.apply_settings(Settings::parse("viper-v3-pro\ndualsense").unwrap());
+        assert_eq!(
+            view.levels(),
+            [
+                Battery::new(65, Power::NotCharging),
+                Battery::new(35, Power::Charging)
+            ]
+        );
+        assert!(meter::animates(&view.levels()));
+        assert!(!view.tooltip().contains("INZONE"));
+
+        view.apply_settings(Settings::parse("tooltip:dualsense").unwrap());
+        assert_eq!(view.levels(), Vec::new());
+        assert!(view.tooltip().contains("35%"));
     }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Choose **Icon and tooltip**, **Tooltip only** or **Off** for each model under **Devices**. Existing selections keep their meter rows.
+- See separate entries for multiple controllers and other matching devices. The menu shows the connection beside each name and lines up the battery readings.
+- Each model on the icon shows its lowest available charge. Tooltip-only devices refresh without adding rows or animating the icon.
+- See wired Xbox players even when no battery level is available. DualSense supports USB and extended Bluetooth input reports.
+
 ## 0.3.0
 
 - Enable **Xbox / XInput** under **Devices** to see the battery level of each connected player. The meter shows the lowest known wireless level.
