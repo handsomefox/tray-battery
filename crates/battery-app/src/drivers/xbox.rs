@@ -14,7 +14,7 @@ pub(crate) enum Slot {
 pub(crate) struct Gamepads([Slot; 4]);
 
 impl Gamepads {
-    #[cfg(all(windows, debug_assertions))]
+    #[cfg(all(windows, any(debug_assertions, test)))]
     pub(crate) fn demo() -> Self {
         Self([
             Slot::Wireless(Level::Low),

@@ -175,7 +175,7 @@ mod tests {
         ];
         assert_eq!(view.levels().len(), 2);
         assert!(!meter::animates(&view.levels()));
-        assert!(view.tooltip().contains("DualSense: 35% · Charging"));
+        assert!(view.tooltip().contains("DualSense: USB · 35% · Charging"));
         assert_eq!(view.rows().len(), 3);
         view.menu_open = true;
         assert_eq!(view.tooltip(), "");

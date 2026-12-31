@@ -64,7 +64,7 @@ Controller monitoring is off by default. Your existing device selection stays un
 
 HyperX support covers battery monitoring only. Cable presence does not establish whether current is flowing. The protocol is based on the [Linux driver](https://github.com/yaroslavtarasov2019/hx-cloud3-wireless-linux-driver) and [HyperXWM](https://github.com/Medprj/HyperXWM) and still needs verification on physical hardware.
 
-Windows can expose several HID interfaces for one accessory. The app groups successful readings by device container, preferring USB where available. A receiver and a cable that Windows identifies as separate devices can appear separately. Numbers like #1 and #2 describe the current scan, not permanent identities.
+Windows can expose several HID interfaces for one accessory. The app groups successful readings by device container, preferring USB where available. A receiver and a cable that Windows identifies as separate devices can appear separately. When several devices of the same model are connected, the menu and tooltip append `(#1)`, `(#2)` and so on. Xbox numbers follow the Windows player slots. HID numbers describe the current scan. Single devices have no suffix.
 
 The app sends status queries only. It never changes accessory settings. It reads the charging flag separately from the connection type, so a plugged-in mouse can show **Not charging**.
 

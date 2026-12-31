@@ -30,6 +30,18 @@ pub(crate) struct Row {
     pub(crate) compact: String,
 }
 
+impl Row {
+    fn new(device: Device, number: Option<usize>, status: String, compact: String) -> Self {
+        let suffix = number.map_or_else(String::new, |n| format!(" (#{n})"));
+        Self {
+            name: format!("{}{suffix}", device.name),
+            short: format!("{}{suffix}", device.short),
+            status,
+            compact,
+        }
+    }
+}
+
 impl Reading {
     /// Keep meter positions stable across hotplug. Each model gets one row.
     pub(crate) fn battery(&self) -> Option<Battery> {
@@ -54,46 +66,37 @@ impl Reading {
                 return samples
                     .iter()
                     .enumerate()
-                    .map(|(i, sample)| {
-                        let suffix = if samples.len() > 1 {
-                            format!(" #{}", i + 1)
-                        } else {
-                            String::new()
-                        };
-                        Row {
-                            name: format!(
-                                "{}{suffix} ({})",
-                                device.name,
-                                sample.connection.label()
-                            ),
-                            short: format!("{}{suffix}", device.short),
-                            status: sample.battery.to_string(),
-                            compact: sample.battery.level().to_string(),
-                        }
+                    .map(|(index, sample)| {
+                        Row::new(
+                            device,
+                            (samples.len() > 1).then_some(index + 1),
+                            format!("{} · {}", sample.connection.label(), sample.battery),
+                            sample.battery.level().to_string(),
+                        )
                     })
                     .collect();
             }
             Self::Gamepads(pads) => {
+                let multiple = pads.players().count() > 1;
                 let rows: Vec<_> = pads
                     .players()
-                    .map(|(player, slot)| {
-                        let (link, status) = match slot {
-                            Slot::Wireless(level) => ("Wireless", level.label()),
-                            Slot::Wired => ("Wired", "No battery data"),
-                            Slot::Unknown => ("Unknown", "No battery data"),
-                            Slot::Absent => unreachable!("players skips empty slots"),
+                    .filter_map(|(player, slot)| {
+                        let (status, compact) = match slot {
+                            Slot::Wireless(level) => {
+                                (format!("Wireless · {}", level.label()), level.label())
+                            }
+                            Slot::Wired => ("Wired · No battery data".into(), "Wired"),
+                            Slot::Unknown => {
+                                ("Connection unknown · No battery data".into(), "Unknown")
+                            }
+                            Slot::Absent => return None,
                         };
-                        let summary = if matches!(slot, Slot::Wireless(_)) {
-                            status
-                        } else {
-                            link
-                        };
-                        Row {
-                            name: format!("Xbox P{player} ({link})"),
-                            status: status.into(),
-                            short: format!("Xbox P{player}"),
-                            compact: summary.into(),
-                        }
+                        Some(Row::new(
+                            device,
+                            multiple.then_some(player),
+                            status,
+                            compact.into(),
+                        ))
                     })
                     .collect();
                 if !rows.is_empty() {
@@ -106,12 +109,7 @@ impl Reading {
             Self::Missing => "Not detected",
             Self::Unavailable => "Unavailable",
         };
-        vec![Row {
-            name: device.name.into(),
-            short: device.short.into(),
-            status: status.into(),
-            compact: "—".into(),
-        }]
+        vec![Row::new(device, None, status.into(), "—".into())]
     }
 }
 
@@ -183,6 +181,15 @@ mod tests {
     use crate::drivers::{DEVICES, Power};
 
     #[test]
+    fn player_slot_numbers_match_the_hid_naming_convention() {
+        let device = DEVICES.iter().find(|d| d.key == "xinput").unwrap();
+        let rows = Reading::Gamepads(Gamepads::demo()).rows(*device);
+        assert_eq!(rows[0].name, "Xbox / XInput (#1)");
+        assert_eq!(rows[1].short, "Xbox (#2)");
+        assert_eq!(rows[1].status, "Wired · No battery data");
+    }
+
+    #[test]
     fn two_controllers_keep_transport_and_charge_separate() {
         let device = DEVICES.iter().find(|d| d.key == "dualsense").unwrap();
         let wired = Sample {
@@ -195,9 +202,14 @@ mod tests {
         };
         let reading = Reading::Devices(vec![wired, wireless]);
         let rows = reading.rows(*device);
-        assert_eq!(rows[0].name, "Sony DualSense #1 (USB)");
-        assert_eq!(rows[1].name, "Sony DualSense #2 (Bluetooth)");
-        assert_eq!(rows[1].status, "35% · On battery");
+        assert_eq!(rows[0].name, "Sony DualSense (#1)");
+        assert_eq!(rows[1].name, "Sony DualSense (#2)");
+        assert_eq!(rows[1].short, "DualSense (#2)");
+        assert_eq!(rows[1].status, "Bluetooth · 35% · On battery");
+        assert_eq!(
+            Reading::Devices(vec![wired]).rows(*device)[0].name,
+            "Sony DualSense"
+        );
         assert_eq!(reading.battery(), Some(wireless.battery));
     }
 }

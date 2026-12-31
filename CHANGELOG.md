@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Use the same numbered names for multiple devices in the menu and tooltip, such as Sony DualSense (#1) and Xbox (#2). Single devices keep their plain names.
+- Show connection details in the status column.
+
 ## 0.4.0
 
 - Choose **Icon and tooltip**, **Tooltip only** or **Off** for each model under **Devices**. Existing selections keep their meter rows.
