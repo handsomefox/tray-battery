@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- The tooltip skips undetected devices. The menu still lists every model you monitor.
+- Xbox Bluetooth readings appear even when XInput reports no active players.
+- Tray Battery matches PlayStation controllers across USB and Bluetooth when it can read their addresses. USB takes priority.
+- DualSense now shows **Basic mode, no battery data** when Bluetooth reports omit the battery level.
+- To request battery data over Bluetooth, enable **Settings** → **Enhanced DualSense Bluetooth reports**. This setting starts off and changes the input format for games. If a game stops recognizing your controller, turn the setting off and reconnect it.
+
 ## 0.5.0
 
 - Enable **Sony DualSense Edge** or **Sony DualShock 4** under **Devices** for estimated charge and charging status over USB or extended Bluetooth. Both models start off.

@@ -41,6 +41,8 @@ For a two-row meter, set your headset and mouse to **Icon and tooltip**. Choose 
 
 The icon fits five rows. If the meter is full, switch one model to **Tooltip only** to free a row.
 
+The tooltip skips undetected devices. Open the menu to see which models report **Not detected**.
+
 Controllers are off by default. Keep at least one model enabled. Tray Battery saves your choices in `%LOCALAPPDATA%\tray-battery\devices.txt`.
 
 ## Check a battery
@@ -62,6 +64,7 @@ First, check the [status message](https://github.com/handsomefox/tray-battery/bl
 - For a headset, check the receiver light. Set the INZONE receiver to PC mode.
 - For a sleeping mouse, move the mouse to wake it.
 - For a PlayStation controller with no Bluetooth reading, try a USB data cable.
+- If a standard DualSense shows **Basic mode, no battery data**, you can also use **Settings** → **Enhanced DualSense Bluetooth reports**. Read the warning before you enable it. Some games may stop recognizing the controller. If that happens, turn the setting off and reconnect the controller.
 - For an Xbox controller, check that Windows recognizes it as a game controller.
 
 Choose **Refresh now**. If a headset or mouse still shows **Unavailable**, close its vendor software and try again.

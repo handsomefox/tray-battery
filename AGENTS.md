@@ -10,18 +10,24 @@ Keep this a lightweight native Windows tray app. Reuse the shared app-instance, 
 
 - Register each model in `drivers/mod.rs`. Keep its settings key stable. Keep protocol details with the driver, Windows HID access in `hid.rs`, scans in `monitor.rs`, labels in `presentation.rs`, and notification area behavior in `tray.rs` and `tray/`. Share decoders across models that use the same protocol.
 - Use Rust types to distinguish measured percentages, estimates, coarse levels, connection and power state. Name report fields, masks, units and timeouts. Explain device quirks where they affect the code.
-- Keep HID and XInput work off the message thread. Send only battery status requests to matching interfaces. Preserve report IDs, lengths, timeouts, retries and wired preference. Leave controller input modes and accessory settings alone. HyperX support is limited to battery monitoring.
-- Preserve the per-model choices **Icon and tooltip**, **Tooltip only** and **Off**. Off skips polling. Users can keep just the headset and mouse on the icon and see controllers on hover.
-- List each connected unit separately. Append ` (#1)`, ` (#2)` and so on only when a model has multiple instances. Use Windows player slots for Xbox and scan order for HID. Group duplicate interfaces by device container.
+- Keep HID and XInput work off the message thread. Limit HID requests to matching interfaces. Read PlayStation serial reports over USB to match the controller across transports. Never store or log controller addresses. Preserve report IDs, lengths, timeouts, retries and wired preference. Keep Bluetooth scans passive by default. Only request enhanced reports for a monitored standard DualSense after the user opts in under Settings. HyperX support is limited to battery monitoring.
+- Preserve the per-model choices **Icon and tooltip**, **Tooltip only** and **Off**. Off skips polling. Omit undetected devices from the tooltip and keep them in the menu. Users can keep just the headset and mouse on the icon and see controllers on hover.
+- List each connected unit separately. Append ` (#1)`, ` (#2)` and so on only when a model has multiple instances. Use Windows player slots for Xbox when available. Otherwise use scan order. Group duplicate interfaces by device container.
 - Keep one segmented meter row per selected model in menu order. Limit the meter to five rows. Keep **Tooltip only** available when the meter is full. Show its lowest available reading. Use green at full charge, then yellow, orange and red as charge falls. Keep the static charging marker when animations are disabled. Animate only confirmed charging below full. A cable alone does not prove charging.
 
 ## Protocol research
 
 Keep local probes and third-party source checkouts in the ignored `ref/` directory. Clone repositories there instead of fetching individual files with curl or the GitHub API. Treat these references as read-only. Never build or run code from them.
 
-- DualSense and DualSense Edge share a decoder. DualShock 4 uses different power flags. Reject basic Bluetooth input even if Windows pads it to the length of a USB report.
-- Xbox One and Series controllers expose four levels through XInput. Never convert those levels into percentages. Use the Windows Bluetooth percentage only for a single active slot and a single connected controller with a valid reading. Paired devices can retain stale percentages when disconnected.
+- DualSense and DualSense Edge share a decoder. DualShock 4 uses different power flags. Basic Bluetooth reports omit battery data. A physical DualSense returned report ID `0x01` in a 78-byte Windows buffer. Never decode this as a USB battery report.
+- Xbox One and Series controllers expose four levels through XInput. Never convert those levels into percentages. Read connected Bluetooth controllers independently when XInput reports no slots. With one active slot and one connected controller, prefer its Bluetooth percentage. With multiple slots, keep the XInput levels. Paired devices can retain stale percentages when disconnected.
 - A read-only check on a Series controller with firmware 5.23.6.0 confirmed the HID service parent chain and Windows battery property. This check did not run the app on the host.
+
+## DualSense compatibility
+
+Battlefield 6 worked with passive scans. The controller began sending enhanced reports during play. The test did not identify which program switched modes. The user also reported success in two games after enabling the experimental command, including Elden Ring Nightreign.
+
+Keep enhanced Bluetooth reports off by default. Explain the compatibility risk before saving the opt-in. Turning the setting off stops further requests. After a fresh scan, advise reconnecting if a monitored DualSense still sends enhanced reports.
 
 ## Verification and scope
 
