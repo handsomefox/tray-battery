@@ -44,7 +44,8 @@ pub(super) const DEVICE: super::Device = super::Device {
     key: "inzone-h9-ii",
     name: "Sony INZONE H9 II",
     short: "INZONE",
-    targets: &[super::Target {
+    default_enabled: true,
+    source: super::Source::Hid(&[super::Target {
         id: "vid_054c&pid_0fa8",
         connection: "",
         probe: super::Probe::Reports(|io| {
@@ -54,7 +55,7 @@ pub(super) const DEVICE: super::Device = super::Device {
             }
             io.query(sony_request(), TIMEOUT, sony_reply)
         }),
-    }],
+    }]),
 };
 
 #[cfg(test)]

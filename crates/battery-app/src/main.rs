@@ -7,6 +7,8 @@ mod hid;
 #[cfg(any(windows, test))]
 mod meter;
 #[cfg(windows)]
+mod monitor;
+#[cfg(windows)]
 mod settings;
 #[cfg(windows)]
 mod startup;

@@ -3,18 +3,18 @@
 [![CI](https://github.com/handsomefox/tray-battery/actions/workflows/ci.yml/badge.svg)](https://github.com/handsomefox/tray-battery/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Monitor wireless headsets and mice from one Windows tray icon. Tray Battery reads USB HID status reports directly, without vendor software or administrator rights. It only needs a network connection when you check for updates.
+Monitor headsets, mice and controllers from one Windows tray icon. Tray Battery uses HID reports and Windows XInput, without vendor software or administrator rights. It only needs a network connection when you check for updates.
 
 ## Install and use
 
 1. Download the Windows x86-64 ZIP from the [latest release](https://github.com/handsomefox/tray-battery/releases/latest). The release includes SHA256SUMS for verification.
 2. Extract the ZIP and run `tray-battery.exe`. On Windows 10 or 11 x64, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) if Windows reports a missing VCRUNTIME140.dll.
 3. Look under the **^** arrow beside the clock. Drag the icon onto the taskbar to keep the meter visible.
-4. Click or right-click the icon and open **Devices**. Uncheck devices you don't own. At least one stays selected. Only selected devices are queried, and the selection is saved in `%LOCALAPPDATA%\tray-battery\devices.txt`.
+4. Click or right-click the icon and open **Devices**. Select **Xbox / XInput** or **Sony DualSense** to enable controller monitoring. Uncheck devices you don't own. At least one stays selected. Only selected devices are queried, and the selection is saved in `%LOCALAPPDATA%\tray-battery\devices.txt`.
 
 ## Read the meter
 
-Each selected device has a row, top to bottom in menu order. Hover for exact percentages and power status. A **+** means charging on Sony and Razer, or a connected power cable on HyperX. While a device reports charging below 100%, a highlight moves across its filled segments unless Windows animations are off. A dot means the power state is unknown. A dash and empty row mean there's no reading. If every reading is missing, the app shows its battery logo instead.
+Each selected device has a row, top to bottom in menu order. Hover for battery readings and power status. Click for the full list when space is tight. A **+** means charging on Sony and Razer, or a connected power cable on HyperX. While a device reports charging below 100%, a highlight moves across its filled segments unless Windows animations are off. A dot means the power state is unknown. A dash and empty row mean there's no reading. If every reading is missing, the app shows its battery logo instead.
 
 | Level | Meter |
 | --- | --- |
@@ -39,6 +39,18 @@ The app checks at launch and waits 30 seconds between scans. Choose **Refresh no
 | Razer Viper V3 Pro receiver | 1532:00C1 | 0–255 rounded to the nearest percent |
 | Razer Viper V3 Pro over USB | 1532:00C0 | Same scale, preferred when both connections work |
 | HyperX Cloud III Wireless receiver (experimental) | 03F0:05B7 | 0–100% directly, plus cable presence |
+| Sony DualSense (experimental) | 054C:0CE6 | USB or extended Bluetooth input reports |
+| Xbox / XInput controllers | Windows player slots 1–4 | Empty, Low, Medium or Full |
+
+### Controllers
+
+Controller monitoring is off by default. Your existing device selection stays unchanged after an update.
+
+**Xbox / XInput.** The menu lists each connected player slot. The meter shows the lowest known wireless level, from one red segment for Empty to four green segments for Full. [XInput](https://learn.microsoft.com/en-us/windows/win32/api/xinput/ns-xinput-xinput_battery_information) provides no exact percentage or charging flag. Wired and unknown battery types are excluded from the meter. Some Bluetooth drivers report Wired or Unknown. Other XInput-compatible devices, including virtual controllers, can appear here too.
+
+**DualSense.** The app reads the first matching standard controller that provides a valid battery report. The controller reports ten-point ranges, so `~65%` means 60–69%. USB and extended Bluetooth reports include charge status. Basic Bluetooth reports omit it. Tray Battery leaves the controller's input mode alone to avoid disrupting games. If the reading is unavailable, try a USB data cable. The report layout follows [SDL](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_ps5.c) and [hid-playstation](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c).
+
+### Headsets and mouse
 
 HyperX support covers battery monitoring only. Cable presence does not establish whether current is flowing. The protocol is based on the [Linux driver](https://github.com/yaroslavtarasov2019/hx-cloud3-wireless-linux-driver) and [HyperXWM](https://github.com/Medprj/HyperXWM) and still needs verification on physical hardware.
 
@@ -62,7 +74,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo fmt --all -- --check
 ```
 
-The protocol tests also run on Linux. They exercise synthetic reports based on working PowerShell probes. A live hardware check still requires the receivers.
+The protocol tests also run on Linux. They exercise synthetic reports, including examples from the Sony headset and Razer mouse PowerShell probes. A live hardware check still requires the receivers.
 
 Protocol references from the probes include [zoneout](https://github.com/marcinjakubowski/zoneout) for Sony audio status and [viper-tray](https://github.com/damianyoko/viper-tray) and [OpenRazer](https://github.com/openrazer/openrazer) for Razer feature reports.
 

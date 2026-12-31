@@ -1,7 +1,7 @@
 mod icon;
 mod menu;
 use crate::{
-    drivers::DEVICES, hid::Reading, meter::Frame, settings::Settings, startup::Startup, updates,
+    drivers::DEVICES, meter::Frame, monitor::Reading, settings::Settings, startup::Startup, updates,
 };
 use menu::Action;
 use std::{
@@ -205,7 +205,7 @@ pub(super) fn run() -> io::Result<()> {
     std::thread::spawn(move || {
         loop {
             let devices = state.view.lock().unwrap().settings.devices.clone();
-            let readings = crate::hid::poll(&devices);
+            let readings = crate::monitor::poll(&devices);
             {
                 let mut view = state.view.lock().unwrap();
                 if !view

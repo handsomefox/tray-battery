@@ -2,7 +2,7 @@
 
 Keep the native Windows tray app small. Use the shared app-instance guard. Pin dependencies exactly and keep the workspace lints, resource build script and license aligned with the other Rust apps.
 
-The battery-app crate keeps one module per model under drivers/, registered in drivers/mod.rs, Windows device access in hid.rs and notification area behavior in tray.rs. Keep HID work off the message thread. Only send status requests to matching interfaces. Preserve the report ID, lengths, timeouts, retry behavior and wired preference. Keep the meter rows and the device menu in the same order. TRAY_BATTERY_DEMO=1 shows synthetic readings in debug builds only. Local PowerShell probes in ref/ stay out of Git.
+The battery-app crate keeps one module per model under drivers/, registered in drivers/mod.rs, HID access in hid.rs, scan coordination in monitor.rs and notification area behavior in tray.rs. Keep HID and XInput work off the message thread. Only send status requests to matching interfaces. Preserve the report ID, lengths, timeouts, retry behavior and wired preference. Keep the meter rows and the device menu in the same order. TRAY_BATTERY_DEMO=1 shows synthetic readings in debug builds only. Local PowerShell probes in ref/ stay out of Git.
 
 Run the checks in README.md and cargo machete. Check the Windows build and tests in the Windows VM, including the menu with receivers absent, refresh, second launch and exit. List Windows tests before running them. For hardware changes compare with the probes on an explicitly authorized machine with the devices attached. Check sleeping, charging, unplugging and switching the mouse to USB.
 

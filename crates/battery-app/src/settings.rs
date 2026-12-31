@@ -74,7 +74,12 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            devices: DEVICES.to_vec(),
+            // Keep the original three rows on upgrades with no saved settings.
+            devices: DEVICES
+                .iter()
+                .copied()
+                .filter(|d| d.default_enabled)
+                .collect(),
         }
     }
 }
@@ -82,6 +87,20 @@ impl Default for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn controllers_are_opt_in_and_follow_menu_order() {
+        let defaults = Settings::default();
+        let selected = Settings::parse("dualsense\nxinput").unwrap();
+        assert_eq!(selected.devices.len(), 2);
+        assert_eq!(selected.devices[0].key, "xinput");
+        assert!(
+            selected
+                .devices
+                .iter()
+                .all(|device| !defaults.includes(device))
+        );
+    }
+
     #[test]
     fn mouse_only_and_last_device_guard() {
         let mut settings = Settings::parse("viper-v3-pro\r\n").unwrap();

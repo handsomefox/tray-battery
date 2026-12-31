@@ -53,7 +53,7 @@ impl View {
     fn levels(&self) -> Vec<Option<crate::drivers::Battery>> {
         self.readings.iter().map(|r| r.battery()).collect()
     }
-    pub(super) fn render(&self, hwnd: HWND) {
+    fn tooltip(&self) -> String {
         let tip = self
             .settings
             .devices
@@ -62,6 +62,30 @@ impl View {
             .map(|(d, r)| format!("{}  {}", d.short, r))
             .collect::<Vec<_>>()
             .join("\n");
+        if tip.encode_utf16().count() < NOTIFYICONDATAW::default().szTip.len() {
+            return tip;
+        }
+        // Keep every device visible when verbose readings exceed the shell limit.
+        self.settings
+            .devices
+            .iter()
+            .zip(&self.readings)
+            .map(|(d, r)| {
+                let value = match r {
+                    crate::monitor::Reading::Gamepads(pads) => pads
+                        .lowest()
+                        .map_or_else(|| "See menu".into(), |b| format!("Lowest {b}")),
+                    _ => r
+                        .battery()
+                        .map_or_else(|| r.to_string(), |b| b.level().to_string()),
+                };
+                format!("{}  {value}", d.short)
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    pub(super) fn render(&self, hwnd: HWND) {
+        let tip = self.tooltip();
         if let Some(pixels) = meter::pixels(&self.levels(), self.frame) {
             let side = i32::try_from(meter::SIDE).unwrap();
             // SAFETY: 16 word-aligned monochrome rows and 256 BGRA pixels.

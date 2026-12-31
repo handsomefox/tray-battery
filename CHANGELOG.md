@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Enable **Xbox / XInput** under **Devices** to see the battery level of each connected player. The meter shows the lowest known wireless level.
+- Enable **Sony DualSense** for estimated battery percentages and charging status over USB or extended Bluetooth reports. Basic Bluetooth mode does not include battery data.
+- The meter now fits up to five device rows. Both controller options start off, so your current layout stays the same.
+
+Controller support is experimental. It has been tested with simulated reports and in a Windows VM without physical controllers.
+
 ## 0.2.0
 
 - Read up to three battery levels in one tray meter. Rows follow menu order. A moving highlight marks confirmed charging. Hover to see exact percentages.

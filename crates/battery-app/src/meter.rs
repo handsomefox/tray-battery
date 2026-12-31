@@ -1,6 +1,6 @@
 //! A top-down BGRA bitmap for `CreateIcon`. A missing device keeps its row
 //! so a sleeping mouse never changes which meter represents the headset.
-use crate::drivers::{Battery, Power};
+use crate::drivers::{Battery, Charge, Level, Power};
 
 pub(crate) const SIDE: usize = 16;
 pub(crate) type Face = [[u32; SIDE]; SIDE];
@@ -16,12 +16,18 @@ const ORANGE: u32 = 0xffff_9238;
 const RED: u32 = 0xffff_515b;
 const WHITE: u32 = 0xfffa_fcff;
 
-fn level(percent: u8) -> (usize, u32) {
-    match percent {
-        0..=20 => (1, RED),
-        21..=40 => (2, ORANGE),
-        41..=65 => (3, YELLOW),
-        _ => (4, GREEN),
+fn level(charge: Charge) -> (usize, u32) {
+    match charge {
+        Charge::Coarse(Level::Empty) => (1, RED),
+        Charge::Coarse(Level::Low) => (2, ORANGE),
+        Charge::Coarse(Level::Medium) => (3, YELLOW),
+        Charge::Coarse(Level::Full) => (4, GREEN),
+        Charge::Percent(percent) | Charge::Estimate(percent) => match percent {
+            0..=20 => (1, RED),
+            21..=40 => (2, ORANGE),
+            41..=65 => (3, YELLOW),
+            _ => (4, GREEN),
+        },
     }
 }
 
@@ -38,7 +44,7 @@ impl Frame {
 pub(crate) fn animates(rows: &[Option<Battery>]) -> bool {
     rows.iter()
         .flatten()
-        .any(|b| b.power == Power::Charging && b.percent() < 100)
+        .any(|b| b.power == Power::Charging && !matches!(b.level(), Charge::Percent(100)))
 }
 
 pub(crate) fn pixels(rows: &[Option<Battery>], frame: Frame) -> Option<Face> {
@@ -49,6 +55,8 @@ pub(crate) fn pixels(rows: &[Option<Battery>], frame: Frame) -> Option<Face> {
         1 => (8, 0),
         2 => (6, 2),
         3 => (4, 1),
+        4 => (3, 1),
+        5 => (2, 1),
         _ => return None,
     };
     let used = height * rows.len() + gap * (rows.len() - 1);
@@ -61,7 +69,7 @@ pub(crate) fn pixels(rows: &[Option<Battery>], frame: Frame) -> Option<Face> {
 }
 
 fn draw_row(row: &mut [[u32; SIDE]], reading: Option<Battery>, frame: Frame) {
-    let (count, color) = reading.map_or((0, EMPTY), |b| level(b.percent()));
+    let (count, color) = reading.map_or((0, EMPTY), |b| level(b.level()));
     for cell in 0..SEGMENTS {
         let x = MARKER_WIDTH + GUTTER + cell * (SEGMENT_WIDTH + GUTTER);
         let ink = if cell >= count {
@@ -82,16 +90,34 @@ fn draw_row(row: &mut [[u32; SIDE]], reading: Option<Battery>, frame: Frame) {
         Some(Power::Charging | Power::CableConnected) => {
             row[mid][..MARKER_WIDTH].fill(WHITE);
             row[mid - 1][center] = WHITE;
-            row[mid + 1][center] = WHITE;
+            if let Some(bottom) = row.get_mut(mid + 1) {
+                bottom[center] = WHITE;
+            }
         }
         Some(Power::Unknown) => row[mid][center] = WHITE,
-        Some(Power::NotCharging | Power::OnBattery) => {}
+        Some(Power::NotCharging | Power::OnBattery | Power::Full) => {}
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn controller_levels_and_all_five_rows() {
+        for (level_name, expected) in [
+            (Level::Empty, 1),
+            (Level::Low, 2),
+            (Level::Medium, 3),
+            (Level::Full, 4),
+        ] {
+            assert_eq!(level(Charge::Coarse(level_name)).0, expected);
+        }
+        let row = Battery::new(80, Power::Charging);
+        for count in 1..=5 {
+            assert!(pixels(&vec![row; count], Frame::default()).is_some());
+        }
+    }
 
     #[test]
     fn charge_thresholds() {
@@ -102,7 +128,7 @@ mod tests {
             (66, 100, 4, GREEN),
         ] {
             for percent in low..=high {
-                assert_eq!(level(percent), (steps, color));
+                assert_eq!(level(Charge::Percent(percent)), (steps, color));
             }
         }
     }

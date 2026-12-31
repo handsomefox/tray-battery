@@ -56,7 +56,8 @@ pub(super) const DEVICE: super::Device = super::Device {
     key: "cloud-iii-wireless",
     name: "HyperX Cloud III Wireless",
     short: "Cloud III",
-    targets: &[super::Target {
+    default_enabled: true,
+    source: super::Source::Hid(&[super::Target {
         id: "vid_03f0&pid_05b7&mi_03",
         connection: "",
         probe: super::Probe::Reports(|io| {
@@ -66,7 +67,7 @@ pub(super) const DEVICE: super::Device = super::Device {
             }
             read(|query| io.query(query.request(), TIMEOUT, |packet| query.reply(packet)))
         }),
-    }],
+    }]),
 };
 
 #[cfg(test)]

@@ -111,7 +111,8 @@ pub(super) const DEVICE: super::Device = super::Device {
     name: "Razer Viper V3 Pro",
     short: "Viper",
 
-    targets: &[
+    default_enabled: true,
+    source: super::Source::Hid(&[
         super::Target {
             id: "vid_1532&pid_00c0",
 
@@ -124,7 +125,7 @@ pub(super) const DEVICE: super::Device = super::Device {
             connection: "Wireless · ",
             probe: super::Probe::Feature(|io| read(io, Link::Receiver)),
         },
-    ],
+    ]),
 };
 #[cfg(test)]
 mod tests {
@@ -156,15 +157,9 @@ mod tests {
             "65% · Not charging"
         );
         assert_eq!(mouse(255, 1, true).unwrap().to_string(), "100% · Charging");
-        assert_eq!(mouse(0, 1, true).unwrap().percent, 0);
+        assert_eq!(mouse(0, 1, true), Battery::new(0, Power::Charging));
         assert_eq!(mouse(0, 0, false), None);
-        assert_eq!(
-            mouse(128, 2, false),
-            Some(Battery {
-                percent: 50,
-                power: Power::Unknown
-            })
-        );
+        assert_eq!(mouse(128, 2, false), Battery::new(50, Power::Unknown));
         assert_eq!(battery(90, Link::Cable, |_, _| unreachable!()), None);
     }
 
@@ -183,12 +178,6 @@ mod tests {
             true
         });
         assert_eq!(delays, [80, 150, 250, 80]);
-        assert_eq!(
-            reading,
-            Some(Battery {
-                percent: 78,
-                power: Power::Unknown
-            })
-        );
+        assert_eq!(reading, Battery::new(78, Power::Unknown));
     }
 }

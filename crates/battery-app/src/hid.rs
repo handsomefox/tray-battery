@@ -22,9 +22,12 @@ use windows_sys::Win32::{
     System::IO::{CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED},
 };
 
-use crate::drivers::{Battery, Device, Probe};
+use crate::{
+    drivers::{Probe, Target},
+    monitor::Reading,
+};
 
-fn paths() -> Option<Vec<Vec<u16>>> {
+pub(crate) fn paths() -> Option<Vec<Vec<u16>>> {
     let mut len = 0;
     // SAFETY: the class GUID and output length are valid, null selects all devices.
     if unsafe {
@@ -52,6 +55,7 @@ fn paths() -> Option<Vec<Vec<u16>>> {
 
 fn open(path: &[u16], probe: &Probe) -> Option<(OwnedHandle, HIDP_CAPS)> {
     let (access, flags) = match probe {
+        Probe::Input { .. } => (GENERIC_READ, FILE_FLAG_OVERLAPPED),
         Probe::Reports(_) => (GENERIC_READ | GENERIC_WRITE, FILE_FLAG_OVERLAPPED),
         Probe::Feature(_) => (0, 0),
     };
@@ -146,6 +150,10 @@ impl Reports {
         if transfer(&self.handle, Operation::Write(&request), WRITE_TIMEOUT)? as usize != N {
             return None;
         }
+        self.receive(timeout, parse)
+    }
+
+    fn receive<T>(&self, timeout: Duration, parse: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
         let deadline = Instant::now() + timeout;
         let mut report = vec![0; self.input_size()];
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
@@ -189,45 +197,9 @@ impl Feature {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum Reading {
-    Checking,
-    ScanFailed,
-    Missing,
-    Unavailable,
-    Ready {
-        battery: Battery,
-        connection: &'static str,
-    },
-}
-
-impl Reading {
-    pub(crate) fn battery(self) -> Option<Battery> {
-        match self {
-            Self::Ready { battery, .. } => Some(battery),
-            _ => None,
-        }
-    }
-}
-
-impl std::fmt::Display for Reading {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Checking => f.write_str("Checking…"),
-            Self::ScanFailed => f.write_str("HID scan failed"),
-            Self::Missing => f.write_str("Not detected"),
-            Self::Unavailable => f.write_str("Unavailable"),
-            Self::Ready {
-                battery,
-                connection,
-            } => write!(f, "{connection}{battery}"),
-        }
-    }
-}
-
-fn probe_device(device: &Device, interfaces: &[(String, &[u16])]) -> Reading {
+pub(crate) fn probe_device(targets: &[Target], interfaces: &[(String, &[u16])]) -> Reading {
     let mut result = Reading::Missing;
-    for target in device.targets {
+    for target in targets {
         for (id, path) in interfaces {
             if !id.contains(target.id) {
                 continue;
@@ -237,6 +209,17 @@ fn probe_device(device: &Device, interfaces: &[(String, &[u16])]) -> Reading {
                 continue;
             };
             let reading = match target.probe {
+                Probe::Input {
+                    usage,
+                    timeout,
+                    decode,
+                } => {
+                    if (caps.UsagePage, caps.Usage) != usage {
+                        continue;
+                    }
+                    let reports = Reports { handle, caps };
+                    reports.receive(timeout, decode)
+                }
                 Probe::Reports(read) => read(&Reports { handle, caps }),
                 Probe::Feature(read) => read(&Feature { handle, caps }),
             };
@@ -249,41 +232,4 @@ fn probe_device(device: &Device, interfaces: &[(String, &[u16])]) -> Reading {
         }
     }
     result
-}
-
-pub(super) fn poll(enabled: &[Device]) -> Vec<Reading> {
-    #[cfg(debug_assertions)]
-    if std::env::var_os("TRAY_BATTERY_DEMO").is_some() {
-        use crate::drivers::Power;
-        return enabled
-            .iter()
-            .map(|device| {
-                let (level, power) = match device.key {
-                    "inzone-h9-ii" => (86, Power::Charging),
-                    "viper-v3-pro" => (65, Power::NotCharging),
-                    _ => (100, Power::CableConnected),
-                };
-                Reading::Ready {
-                    battery: Battery::new(level, power).unwrap(),
-                    connection: "Demo · ",
-                }
-            })
-            .collect();
-    }
-    let Some(paths) = paths() else {
-        return vec![Reading::ScanFailed; enabled.len()];
-    };
-    let interfaces: Vec<_> = paths
-        .iter()
-        .map(|p| {
-            (
-                String::from_utf16_lossy(p).to_ascii_lowercase(),
-                p.as_slice(),
-            )
-        })
-        .collect();
-    enabled
-        .iter()
-        .map(|device| probe_device(device, &interfaces))
-        .collect()
 }

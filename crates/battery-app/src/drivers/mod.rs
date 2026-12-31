@@ -1,11 +1,14 @@
 //! Protocol modules decode status reports. Offsets include the HID report ID.
-//! Only the transport layer opens handles and performs Windows I/O.
+//! HID probes share a transport. `XInput` polls player slots independently.
+mod dualsense;
 mod hyperx;
 mod razer;
 mod sony;
+pub(crate) mod xbox;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Power {
+    Full,
     Charging,
     NotCharging,
     CableConnected,
@@ -25,35 +28,90 @@ impl Power {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Battery {
-    percent: u8,
+    level: Charge,
     pub(crate) power: Power,
 }
 
 impl Battery {
     pub(crate) fn new(percent: u8, power: Power) -> Option<Self> {
-        (percent <= 100).then_some(Self { percent, power })
+        (percent <= 100).then_some(Self {
+            level: Charge::Percent(percent),
+            power,
+        })
     }
 
-    pub(crate) fn percent(self) -> u8 {
-        self.percent
+    fn estimate(percent: u8, power: Power) -> Option<Self> {
+        (percent <= 100).then_some(Self {
+            level: Charge::Estimate(percent),
+            power,
+        })
     }
+    pub(crate) fn level(self) -> Charge {
+        self.level
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Level {
+    Empty,
+    Low,
+    Medium,
+    Full,
+}
+
+impl Level {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Empty => "Empty",
+            Self::Low => "Low",
+            Self::Medium => "Medium",
+            Self::Full => "Full",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Charge {
+    Percent(u8),
+    Estimate(u8),
+    Coarse(Level),
 }
 
 impl std::fmt::Display for Battery {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let state = match self.power {
+            Power::Full => "Full",
             Power::Charging => "Charging",
             Power::NotCharging => "Not charging",
             Power::CableConnected => "Cable connected",
             Power::OnBattery => "On battery",
             Power::Unknown => "Power unknown",
         };
-        write!(f, "{}% · {state}", self.percent)
+        write!(f, "{}", self.level)?;
+        if !matches!(self.level, Charge::Coarse(_)) {
+            write!(f, " · {state}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Display for Charge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Percent(p) => write!(f, "{p}%"),
+            Self::Estimate(p) => write!(f, "~{p}%"),
+            Self::Coarse(level) => f.write_str(level.label()),
+        }
     }
 }
 
 #[cfg(windows)]
 pub(crate) enum Probe {
+    Input {
+        usage: (u16, u16),
+        timeout: std::time::Duration,
+        decode: fn(&[u8]) -> Option<Battery>,
+    },
     Reports(fn(&crate::hid::Reports) -> Option<Battery>),
     Feature(fn(&crate::hid::Feature) -> Option<Battery>),
 }
@@ -71,9 +129,23 @@ pub(crate) struct Device {
     pub(crate) key: &'static str,
     pub(crate) name: &'static str,
     pub(crate) short: &'static str,
-    /// Tried in order. The first successful target supplies the reading.
-    pub(crate) targets: &'static [Target],
+    pub(crate) default_enabled: bool,
+    pub(crate) source: Source,
 }
 
 #[cfg(windows)]
-pub(crate) const DEVICES: &[Device] = &[sony::DEVICE, razer::DEVICE, hyperx::DEVICE];
+#[derive(Clone, Copy)]
+pub(crate) enum Source {
+    /// Tried in order. The first successful target supplies the reading.
+    Hid(&'static [Target]),
+    Gamepads(fn() -> xbox::Gamepads),
+}
+
+#[cfg(windows)]
+pub(crate) const DEVICES: &[Device] = &[
+    sony::DEVICE,
+    razer::DEVICE,
+    hyperx::DEVICE,
+    xbox::DEVICE,
+    dualsense::DEVICE,
+];

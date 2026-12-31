@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Windows tray battery monitor for wireless headsets and mice over USB HID"
+description = "Windows tray battery monitor for headsets, mice and controllers"
 
 [lints]
 workspace = true
@@ -12,6 +12,9 @@ workspace = true
 [[bin]]
 name = "tray-battery"
 path = "src/main.rs"
+
+[dependencies]
+crc32fast.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 app-instance.workspace = true
@@ -22,7 +25,7 @@ windows-sys = { workspace = true, features = [
     "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_HumanInterfaceDevice",
     "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem",
     "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading",
-    "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_XboxController", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
 ] }
 
 [build-dependencies]
