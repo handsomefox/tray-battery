@@ -1,3 +1,6 @@
+mod properties;
+pub(crate) use properties::xbox_batteries;
+
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -24,7 +27,7 @@ use windows_sys::Win32::{
 
 use crate::{
     drivers::{Battery, Probe, Target},
-    monitor::{Reading, Sample},
+    monitor::{Reading, Samples},
 };
 
 pub(crate) fn paths() -> Option<Vec<Vec<u16>>> {
@@ -197,63 +200,8 @@ impl Feature {
     }
 }
 
-// Multiple top-level HID collections can belong to a single receiver.
-// Resolve the container only for matching paths. If the driver exposes no
-// container, keep that path separate instead of merging unrelated devices.
-fn container(path: &[u16]) -> Option<[u8; 16]> {
-    use windows_sys::Win32::Devices::{
-        DeviceAndDriverInstallation::{
-            CM_Get_DevNode_PropertyW, CM_Get_Device_Interface_PropertyW, CM_Locate_DevNodeW,
-            MAX_DEVICE_ID_LEN,
-        },
-        Properties::{
-            DEVPKEY_Device_ContainerId, DEVPKEY_Device_InstanceId, DEVPROP_TYPE_GUID,
-            DEVPROP_TYPE_STRING,
-        },
-    };
-    let mut instance = [0u16; MAX_DEVICE_ID_LEN as usize];
-    let mut bytes = u32::try_from(size_of_val(&instance)).ok()?;
-    let mut kind = 0;
-    // SAFETY: paths() retains the NUL terminator. bytes is the writable buffer size.
-    let status = unsafe {
-        CM_Get_Device_Interface_PropertyW(
-            path.as_ptr(),
-            &DEVPKEY_Device_InstanceId,
-            &raw mut kind,
-            instance.as_mut_ptr().cast(),
-            &raw mut bytes,
-            0,
-        )
-    };
-    if status != CR_SUCCESS || kind != DEVPROP_TYPE_STRING || !instance.contains(&0) {
-        return None;
-    }
-    let mut node = 0;
-    // SAFETY: instance contains a terminated device ID and node is writable.
-    if unsafe { CM_Locate_DevNodeW(&raw mut node, instance.as_ptr(), 0) } != CR_SUCCESS {
-        return None;
-    }
-    let mut id = [0; 16];
-    bytes = u32::try_from(id.len()).ok()?;
-    // SAFETY: id is a GUID-sized byte buffer and node came from Configuration Manager.
-    let status = unsafe {
-        CM_Get_DevNode_PropertyW(
-            node,
-            &DEVPKEY_Device_ContainerId,
-            &raw mut kind,
-            id.as_mut_ptr(),
-            &raw mut bytes,
-            0,
-        )
-    };
-    (status == CR_SUCCESS
-        && kind == DEVPROP_TYPE_GUID
-        && bytes as usize == id.len()
-        && id != [0; 16])
-        .then_some(id)
-}
-
-fn sample(probe: &Probe, path: &[u16]) -> Option<Battery> {
+fn sample(target: &Target, path: &[u16]) -> Option<Battery> {
+    let probe = &target.probe;
     let (handle, caps) = open(path, probe)?;
     match probe {
         Probe::Input {
@@ -264,7 +212,7 @@ fn sample(probe: &Probe, path: &[u16]) -> Option<Battery> {
             if (caps.UsagePage, caps.Usage) != *usage {
                 return None;
             }
-            Reports { handle, caps }.receive(*timeout, decode)
+            Reports { handle, caps }.receive(*timeout, |packet| decode(target.connection, packet))
         }
         Probe::Reports(read) => read(&Reports { handle, caps }),
         Probe::Feature(read) => read(&Feature { handle, caps }),
@@ -272,31 +220,15 @@ fn sample(probe: &Probe, path: &[u16]) -> Option<Battery> {
 }
 
 pub(crate) fn probe_device(targets: &[Target], interfaces: &[(String, &[u16])]) -> Reading {
-    let mut samples = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut missing = Reading::Missing;
+    let mut samples = Samples::default();
     for target in targets {
         for (id, path) in interfaces {
-            if !id.contains(target.id) {
-                continue;
-            }
-            missing = Reading::Unavailable;
-            let group = container(path);
-            if group.is_some_and(|key| seen.contains(&key)) {
-                continue;
-            }
-            if let Some(battery) = sample(&target.probe, path) {
-                seen.extend(group);
-                samples.push(Sample {
-                    battery,
-                    connection: target.connection,
+            if id.contains(target.id) {
+                samples.probe(properties::container(path), target.connection, || {
+                    sample(target, path)
                 });
             }
         }
     }
-    if samples.is_empty() {
-        missing
-    } else {
-        Reading::Devices(samples)
-    }
+    samples.finish()
 }

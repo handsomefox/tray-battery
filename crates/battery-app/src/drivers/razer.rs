@@ -105,23 +105,21 @@ fn read(io: &crate::hid::Feature, link: Link) -> Option<Battery> {
     battery(io.size(), link, |packet, delay| io.exchange(packet, delay))
 }
 
-#[cfg(windows)]
 pub(super) const DEVICE: super::Device = super::Device {
+    model: super::Model::Viper,
     key: "viper-v3-pro",
     name: "Razer Viper V3 Pro",
     short: "Viper",
-
     default_enabled: true,
+    #[cfg(windows)]
     source: super::Source::Hid(&[
         super::Target {
             id: "vid_1532&pid_00c0",
-
             connection: super::Connection::Usb,
             probe: super::Probe::Feature(|io| read(io, Link::Cable)),
         },
         super::Target {
             id: "vid_1532&pid_00c1",
-
             connection: super::Connection::Wireless,
             probe: super::Probe::Feature(|io| read(io, Link::Receiver)),
         },

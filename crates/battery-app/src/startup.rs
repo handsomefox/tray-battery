@@ -17,15 +17,26 @@ impl Startup {
     }
 
     pub(super) fn toggle(self) {
-        if let Err(error)=self.0.and_then(|entry|match entry.status(){
-            Status::Registered=>entry.disable(),
-            Status::Missing=>entry.enable(),
-            Status::OtherLocation(old)=>{
-                if confirm(&format!("Windows is set to start another copy at sign-in.\n\n{}\n\nStart this copy instead?",old.display())) {
-                    entry.enable()
-                } else {Ok(())}
+        if let Err(error) = self.0.and_then(toggle_entry) {
+            alert(&error.to_string());
+        }
+    }
+}
+
+fn toggle_entry(entry: Entry) -> Result<(), Error> {
+    match entry.status() {
+        Status::Registered => entry.disable(),
+        Status::Missing => entry.enable(),
+        Status::OtherLocation(old) => {
+            let question = format!(
+                "Windows starts another copy at sign-in.\n\n{}\n\nStart this copy instead?",
+                old.display()
+            );
+            if confirm(&question) {
+                entry.enable()?;
             }
-            Status::Conflict=>Err(Error::Conflict),
-        }) {alert(&error.to_string());}
+            Ok(())
+        }
+        Status::Conflict => Err(Error::Conflict),
     }
 }

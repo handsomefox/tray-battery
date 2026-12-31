@@ -6,9 +6,11 @@ mod drivers;
 mod hid;
 #[cfg(any(windows, test))]
 mod meter;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 mod monitor;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
+mod presentation;
+#[cfg(any(windows, test))]
 mod settings;
 #[cfg(windows)]
 mod startup;

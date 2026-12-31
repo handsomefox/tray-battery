@@ -1,7 +1,10 @@
 //! One visibility choice per catalog entry. The file stores stable keys,
 //! never menu indices. A bare key is the original 0.2/0.3 on-disk format.
 use crate::drivers::{DEVICES, Device};
-use std::{fs, io, path::PathBuf};
+use crate::meter::MAX_ROWS;
+use std::io;
+#[cfg(windows)]
+use std::{fs, path::PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -11,8 +14,10 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
+    #[cfg(windows)]
     pub(crate) const ALL: [Self; 3] = [Self::Icon, Self::Tooltip, Self::Off];
 
+    #[cfg(windows)]
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Icon => "Icon and tooltip",
@@ -27,6 +32,7 @@ const TOOLTIP_PREFIX: &str = "tooltip:";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Settings([Mode; DEVICES.len()]);
 
+#[cfg(windows)]
 fn directory() -> io::Result<PathBuf> {
     app_folders::app_data_dir("tray-battery")
         .ok_or_else(|| io::Error::other("Local application data folder unavailable"))
@@ -37,6 +43,7 @@ impl Settings {
         Self(std::array::from_fn(|i| mode(&DEVICES[i])))
     }
 
+    #[cfg(windows)]
     pub(crate) fn load() -> io::Result<Self> {
         match fs::read_to_string(directory()?.join("devices.txt")) {
             Ok(text) => Self::parse(&text),
@@ -46,7 +53,7 @@ impl Settings {
     }
 
     pub(crate) fn parse(data: &str) -> io::Result<Self> {
-        let settings = Self::from_catalog(|device| {
+        let mut settings = Self::from_catalog(|device| {
             data.lines()
                 .find_map(|line| {
                     if line == device.key {
@@ -61,6 +68,15 @@ impl Settings {
         });
         if settings.active().next().is_none() {
             return Err(io::Error::other("No known device in devices.txt"));
+        }
+        // Preserve monitoring if a hand-edited file requests too many meter rows.
+        for mode in settings
+            .0
+            .iter_mut()
+            .filter(|m| **m == Mode::Icon)
+            .skip(MAX_ROWS)
+        {
+            *mode = Mode::Tooltip;
         }
         Ok(settings)
     }
@@ -77,15 +93,20 @@ impl Settings {
         self.active().map(|(device, _)| device).collect()
     }
 
-    pub(crate) fn can_disable(&self, device: Device) -> bool {
-        self.active().any(|(other, _)| other.key != device.key)
+    pub(crate) fn allows(&self, device: Device, mode: Mode) -> bool {
+        let others = self.active().filter(|(d, _)| d.model != device.model);
+        match mode {
+            Mode::Off => others.count() > 0,
+            Mode::Tooltip => true,
+            Mode::Icon => others.filter(|(_, m)| *m == Mode::Icon).count() < MAX_ROWS,
+        }
     }
 
     pub(crate) fn set(&mut self, device: Device, mode: Mode) {
-        if mode == Mode::Off && !self.can_disable(device) {
+        if !self.allows(device, mode) {
             return;
         }
-        if let Some(index) = DEVICES.iter().position(|other| other.key == device.key) {
+        if let Some(index) = DEVICES.iter().position(|other| other.model == device.model) {
             self.0[index] = mode;
         }
     }
@@ -101,6 +122,7 @@ impl Settings {
             .join("\n")
     }
 
+    #[cfg(windows)]
     pub(crate) fn save(&self) -> io::Result<()> {
         let dir = directory()?;
         fs::create_dir_all(&dir)?;
@@ -125,6 +147,18 @@ impl Default for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn model_ids_and_saved_keys_are_unique() {
+        use std::collections::HashSet;
+        let mut models = HashSet::new();
+        let mut keys = HashSet::new();
+        for device in DEVICES {
+            assert!(models.insert(device.model));
+            assert!(keys.insert(device.key));
+            assert!(!device.key.starts_with(TOOLTIP_PREFIX));
+        }
+    }
+
     #[test]
     fn legacy_files_keep_all_selected_rows() {
         let settings = Settings::parse("dualsense\r\nxinput\r\n").unwrap();
@@ -157,5 +191,23 @@ mod tests {
             "viper-v3-pro\ntooltip:xinput\ntooltip:dualsense"
         );
         assert_eq!(Settings::parse(&settings.encode()).unwrap(), settings);
+    }
+
+    #[test]
+    fn excess_rows_stay_visible_on_hover() {
+        let keys = DEVICES.iter().map(|d| d.key).collect::<Vec<_>>().join("\n");
+        let mut settings = Settings::parse(&keys).unwrap();
+        assert_eq!(settings.active().count(), DEVICES.len());
+        let edge = DEVICES[MAX_ROWS];
+        assert!(!settings.allows(edge, Mode::Icon));
+        settings.set(DEVICES[0], Mode::Tooltip);
+        settings.set(edge, Mode::Icon);
+        assert!(
+            settings
+                .encode()
+                .lines()
+                .any(|line| line == "dualsense-edge")
+        );
+        assert!(settings.encode().contains("tooltip:dualshock-4"));
     }
 }

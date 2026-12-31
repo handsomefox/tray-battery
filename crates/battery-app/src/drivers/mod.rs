@@ -1,7 +1,9 @@
 //! Protocol modules decode status reports. Offsets include the HID report ID.
 //! HID probes share a transport. `XInput` polls player slots independently.
 mod dualsense;
+mod dualshock;
 mod hyperx;
+mod playstation;
 mod razer;
 mod sony;
 pub(crate) mod xbox;
@@ -26,28 +28,49 @@ impl Power {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Percentage(u8);
+
+impl Percentage {
+    pub(crate) fn new(value: u8) -> Option<Self> {
+        (value <= 100).then_some(Self(value))
+    }
+
+    pub(crate) fn get(self) -> u8 {
+        self.0
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Battery {
-    level: Charge,
+    pub(crate) percent: Percentage,
+    estimated: bool,
     pub(crate) power: Power,
 }
 
 impl Battery {
     pub(crate) fn new(percent: u8, power: Power) -> Option<Self> {
-        (percent <= 100).then_some(Self {
-            level: Charge::Percent(percent),
+        Some(Self::measured(Percentage::new(percent)?, power))
+    }
+
+    pub(crate) fn measured(percent: Percentage, power: Power) -> Self {
+        Self {
+            percent,
+            estimated: false,
             power,
+        }
+    }
+
+    pub(crate) fn estimate(percent: u8, power: Power) -> Option<Self> {
+        Some(Self {
+            estimated: true,
+            ..Self::new(percent, power)?
         })
     }
 
-    fn estimate(percent: u8, power: Power) -> Option<Self> {
-        (percent <= 100).then_some(Self {
-            level: Charge::Estimate(percent),
-            power,
-        })
-    }
-    pub(crate) fn level(self) -> Charge {
-        self.level
+    pub(crate) fn label(self) -> String {
+        let prefix = if self.estimated { "~" } else { "" };
+        format!("{prefix}{}%", self.percent.get())
     }
 }
 
@@ -72,8 +95,7 @@ impl Level {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Charge {
-    Percent(u8),
-    Estimate(u8),
+    Numeric(Battery),
     Coarse(Level),
 }
 
@@ -87,21 +109,7 @@ impl std::fmt::Display for Battery {
             Power::OnBattery => "On battery",
             Power::Unknown => "Power unknown",
         };
-        write!(f, "{}", self.level)?;
-        if !matches!(self.level, Charge::Coarse(_)) {
-            write!(f, " · {state}")?;
-        }
-        Ok(())
-    }
-}
-
-impl std::fmt::Display for Charge {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Percent(p) => write!(f, "{p}%"),
-            Self::Estimate(p) => write!(f, "~{p}%"),
-            Self::Coarse(level) => f.write_str(level.label()),
-        }
+        write!(f, "{} · {state}", self.label())
     }
 }
 
@@ -110,13 +118,12 @@ pub(crate) enum Probe {
     Input {
         usage: (u16, u16),
         timeout: std::time::Duration,
-        decode: fn(&[u8]) -> Option<Battery>,
+        decode: fn(Connection, &[u8]) -> Option<Battery>,
     },
     Reports(fn(&crate::hid::Reports) -> Option<Battery>),
     Feature(fn(&crate::hid::Feature) -> Option<Battery>),
 }
 
-#[cfg(windows)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Connection {
     Usb,
@@ -124,7 +131,6 @@ pub(crate) enum Connection {
     Bluetooth,
 }
 
-#[cfg(windows)]
 impl Connection {
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -142,13 +148,25 @@ pub(crate) struct Target {
     pub(crate) probe: Probe,
 }
 
-#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Model {
+    Inzone,
+    Viper,
+    Cloud,
+    Xbox,
+    DualSense,
+    Edge,
+    DualShock,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Device {
+    pub(crate) model: Model,
     pub(crate) key: &'static str,
     pub(crate) name: &'static str,
     pub(crate) short: &'static str,
     pub(crate) default_enabled: bool,
+    #[cfg(windows)]
     pub(crate) source: Source,
 }
 
@@ -157,14 +175,15 @@ pub(crate) struct Device {
 pub(crate) enum Source {
     /// Tried in order. The first successful interface in each Windows device container wins.
     Hid(&'static [Target]),
-    Gamepads(fn() -> xbox::Gamepads),
+    Gamepads(fn(&[Percentage]) -> xbox::Gamepads),
 }
 
-#[cfg(windows)]
 pub(crate) const DEVICES: &[Device] = &[
     sony::DEVICE,
     razer::DEVICE,
     hyperx::DEVICE,
     xbox::DEVICE,
     dualsense::DEVICE,
+    dualsense::EDGE,
+    dualshock::DEVICE,
 ];

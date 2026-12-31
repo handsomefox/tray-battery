@@ -50,45 +50,18 @@ impl View {
         }
         self.render(hwnd);
     }
-    fn levels(&self) -> Vec<Option<crate::drivers::Battery>> {
+    fn levels(&self) -> Vec<Option<crate::drivers::Charge>> {
         self.settings
             .active()
-            .zip(&self.readings)
-            .filter(|((_, mode), _)| *mode == crate::settings::Mode::Icon)
-            .map(|(_, reading)| reading.battery())
+            .filter(|(_, mode)| *mode == crate::settings::Mode::Icon)
+            .map(|(device, _)| self.readings.get(&device.model)?.battery())
             .collect()
     }
     fn tooltip(&self) -> String {
         if self.menu_open {
             return String::new();
         }
-        let rows = self.rows();
-        let capacity = NOTIFYICONDATAW::default().szTip.len() - 1;
-        let full = rows
-            .iter()
-            .map(|row| format!("{}: {}", row.short, row.status))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if full.encode_utf16().count() <= capacity {
-            return full;
-        }
-        let mut compact = String::new();
-        for row in rows {
-            let line = format!("{}: {}", row.short, row.compact);
-            let separator = if compact.is_empty() { "" } else { "\n" };
-            if compact.encode_utf16().count() + line.encode_utf16().count() + separator.len()
-                > capacity
-            {
-                while compact.encode_utf16().count() + 2 > capacity {
-                    compact.pop();
-                }
-                compact.push_str("\n…");
-                break;
-            }
-            compact.push_str(separator);
-            compact.push_str(&line);
-        }
-        compact
+        crate::presentation::tooltip(&self.rows(), NOTIFYICONDATAW::default().szTip.len() - 1)
     }
     pub(super) fn render(&self, hwnd: HWND) {
         let tip = self.tooltip();
@@ -152,14 +125,14 @@ fn icon(hwnd: HWND, handle: HICON, tip: &str) -> bool {
 mod tests {
     use super::*;
     use crate::{
-        drivers::{Battery, Power},
+        drivers::{Battery, Charge, Model, Power},
         monitor::Reading,
         settings::Settings,
     };
 
     fn ready(percent: u8, power: Power) -> Reading {
         Reading::Devices(vec![crate::monitor::Sample {
-            battery: Battery::new(percent, power).unwrap(),
+            battery: Battery::new(percent, power),
             connection: crate::drivers::Connection::Usb,
         }])
     }
@@ -168,11 +141,12 @@ mod tests {
     fn controller_on_hover_does_not_take_a_row_or_animate() {
         let mut view =
             View::new(Settings::parse("inzone-h9-ii\nviper-v3-pro\ntooltip:dualsense").unwrap());
-        view.readings = vec![
-            ready(86, Power::OnBattery),
-            ready(65, Power::NotCharging),
-            ready(35, Power::Charging),
-        ];
+        view.readings = [
+            (Model::Inzone, ready(86, Power::OnBattery)),
+            (Model::Viper, ready(65, Power::NotCharging)),
+            (Model::DualSense, ready(35, Power::Charging)),
+        ]
+        .into();
         assert_eq!(view.levels().len(), 2);
         assert!(!meter::animates(&view.levels()));
         assert!(view.tooltip().contains("DualSense: USB · 35% · Charging"));
@@ -185,8 +159,8 @@ mod tests {
         assert_eq!(
             view.levels(),
             [
-                Battery::new(65, Power::NotCharging),
-                Battery::new(35, Power::Charging)
+                Battery::new(65, Power::NotCharging).map(Charge::Numeric),
+                Battery::new(35, Power::Charging).map(Charge::Numeric)
             ]
         );
         assert!(meter::animates(&view.levels()));

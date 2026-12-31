@@ -39,12 +39,13 @@ fn sony_reply(report: &[u8]) -> Option<Battery> {
     Battery::new(report[LEVEL], Power::from_flag(report[CHARGE_FLAG])?)
 }
 
-#[cfg(windows)]
 pub(super) const DEVICE: super::Device = super::Device {
+    model: super::Model::Inzone,
     key: "inzone-h9-ii",
     name: "Sony INZONE H9 II",
     short: "INZONE",
     default_enabled: true,
+    #[cfg(windows)]
     source: super::Source::Hid(&[super::Target {
         id: "vid_054c&pid_0fa8",
         connection: super::Connection::Wireless,

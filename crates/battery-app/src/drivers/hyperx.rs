@@ -51,12 +51,13 @@ fn read(mut query: impl FnMut(Query) -> Option<u8>) -> Option<Battery> {
     Battery::new(percent, power)
 }
 
-#[cfg(windows)]
 pub(super) const DEVICE: super::Device = super::Device {
+    model: super::Model::Cloud,
     key: "cloud-iii-wireless",
     name: "HyperX Cloud III Wireless",
     short: "Cloud III",
     default_enabled: true,
+    #[cfg(windows)]
     source: super::Source::Hid(&[super::Target {
         id: "vid_03f0&pid_05b7&mi_03",
         connection: super::Connection::Wireless,

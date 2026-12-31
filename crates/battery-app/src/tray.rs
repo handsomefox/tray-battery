@@ -51,7 +51,7 @@ static STATE: OnceLock<State> = OnceLock::new();
 #[derive(Clone)]
 struct View {
     settings: Settings,
-    readings: Vec<Reading>,
+    readings: crate::monitor::Readings,
     frame: Frame,
     menu_open: bool,
 }
@@ -61,31 +61,26 @@ impl View {
         Self {
             frame: Frame::default(),
             menu_open: false,
-            readings: vec![Reading::Checking; settings.active().count()],
+            readings: crate::monitor::Readings::new(),
             settings,
         }
     }
     fn apply_settings(&mut self, settings: Settings) {
-        // Preserve readings by device when the user hides or reorders rows.
-        self.readings = settings
-            .active()
-            .map(|(device, _)| {
-                self.settings
-                    .active()
-                    .zip(&self.readings)
-                    .find(|((old, _), _)| old.key == device.key)
-                    .map_or(Reading::Checking, |(_, reading)| reading.clone())
-            })
-            .collect();
+        self.readings
+            .retain(|model, _| settings.active().any(|(d, _)| d.model == *model));
         self.settings = settings;
         self.frame = Frame::default();
     }
 
-    fn rows(&self) -> Vec<crate::monitor::Row> {
+    fn rows(&self) -> Vec<crate::presentation::Row> {
         self.settings
             .active()
-            .zip(&self.readings)
-            .flat_map(|((device, _), reading)| reading.rows(device))
+            .flat_map(|(device, _)| {
+                self.readings
+                    .get(&device.model)
+                    .unwrap_or(&Reading::Checking)
+                    .rows(device)
+            })
             .collect()
     }
 }
@@ -241,8 +236,8 @@ pub(super) fn run() -> io::Result<()> {
                 if !view
                     .settings
                     .active()
-                    .map(|(d, _)| d.key)
-                    .eq(devices.iter().map(|d| d.key))
+                    .map(|(d, _)| d.model)
+                    .eq(devices.iter().map(|d| d.model))
                 {
                     continue;
                 }

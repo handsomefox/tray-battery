@@ -59,12 +59,17 @@ fn options(commands: &mut Commands, menu: HMENU, settings: &Settings) {
         for mode in Mode::ALL {
             let flags = if current == mode {
                 MF_CHECKED
-            } else if mode == Mode::Off && !settings.can_disable(device) {
+            } else if !settings.allows(device, mode) {
                 MF_DISABLED
             } else {
                 MF_STRING
             };
-            commands.add(choices, flags, Action::Device(device, mode), mode.label());
+            let label = if mode == Mode::Icon && flags == MF_DISABLED {
+                "Icon and tooltip (meter full)"
+            } else {
+                mode.label()
+            };
+            commands.add(choices, flags, Action::Device(device, mode), label);
         }
     }
 }
