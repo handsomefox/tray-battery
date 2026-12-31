@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- Enable **Sony DualSense Edge** or **Sony DualShock 4** under **Devices** for estimated charge and charging status over USB or extended Bluetooth. Both models start off.
+- See the Windows battery percentage for a single supported Xbox controller over Bluetooth. With multiple players, Tray Battery keeps the XInput levels to avoid assigning a percentage to the wrong player.
+- Keep up to five models on the icon. Choose **Tooltip only** for any others.
+- See **Unavailable** for a device that fails to report even when another device of the same model responds.
+- Keep each reading intact when the tooltip runs out of space. Open the menu to see omitted readings.
+
+The PlayStation tests use simulated reports. A hardware check confirmed the Windows battery property on an Xbox Series controller running firmware 5.23.6.0.
+
 ## 0.4.1
 
 - Use the same numbered names for multiple devices in the menu and tooltip, such as Sony DualSense (#1) and Xbox (#2). Single devices keep their plain names.
