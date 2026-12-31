@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Windows tray monitor for the Sony INZONE H9 II and Razer Viper V3 Pro"
+description = "Windows tray battery monitor for wireless headsets and mice over USB HID"
 
 [lints]
 workspace = true
@@ -15,6 +15,9 @@ path = "src/main.rs"
 
 [target.'cfg(windows)'.dependencies]
 app-instance.workspace = true
+app-folders.workspace = true
+app-autostart.workspace = true
+app-update.workspace = true
 windows-sys = { workspace = true, features = [
     "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_HumanInterfaceDevice",
     "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem",

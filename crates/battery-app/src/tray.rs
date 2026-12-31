@@ -1,132 +1,138 @@
-use std::io;
-use std::ptr::{null, null_mut};
-use std::sync::{Mutex, OnceLock, mpsc};
-use std::time::Duration;
-
+mod icon;
+mod menu;
+use crate::{
+    drivers::DEVICES, hid::Reading, meter::Frame, settings::Settings, startup::Startup, updates,
+};
+use menu::Action;
+use std::{
+    io,
+    ptr::{null, null_mut},
+    sync::{Mutex, OnceLock, mpsc},
+    time::Duration,
+};
 use windows_sys::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         System::LibraryLoader::GetModuleHandleW,
-        UI::{
-            Shell::{
-                NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-                Shell_NotifyIconW,
-            },
-            WindowsAndMessaging::{
-                AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DispatchMessageW, GetCursorPos, GetMessageW, HMENU, LoadIconW, MF_DISABLED,
-                MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-                RegisterWindowMessageW, SetForegroundWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-                TrackPopupMenu, WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
-            },
+        UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, IDYES, MB_DEFBUTTON2,
+            MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW,
+            PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, WM_APP,
+            WM_DESTROY, WM_LBUTTONUP, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW,
         },
     },
     core::w,
 };
 
+const POLL_INTERVAL: Duration = Duration::from_secs(30);
 const CLICK: u32 = WM_APP + 1;
 const UPDATED: u32 = WM_APP + 2;
-const REFRESH: i32 = 1;
-const EXIT: i32 = 2;
+fn dialog(text: &str, flags: u32) -> i32 {
+    let wide: Vec<_> = text.encode_utf16().chain([0]).collect();
+    // SAFETY: both strings are terminated and live through the modal call.
+    unsafe { MessageBoxW(null_mut(), wide.as_ptr(), w!("Tray Battery"), flags) }
+}
+pub(super) fn alert(text: &str) {
+    dialog(text, MB_ICONERROR);
+}
+pub(super) fn inform(text: &str) {
+    dialog(text, MB_ICONINFORMATION);
+}
+pub(super) fn confirm(text: &str) -> bool {
+    dialog(text, MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES
+}
 
 // Window callbacks may re-enter during TrackPopupMenu. Never hold a lock across a UI call.
 struct State {
-    rows: Mutex<[String; 2]>,
+    view: Mutex<View>,
     refresh: mpsc::SyncSender<()>,
     taskbar_created: u32,
 }
 static STATE: OnceLock<State> = OnceLock::new();
 
-fn icon(hwnd: HWND, action: u32, rows: &[String; 2]) -> bool {
-    // SAFETY: null selects this process's executable.
-    let module = unsafe { GetModuleHandleW(null()) };
-    let mut data = NOTIFYICONDATAW {
-        cbSize: u32::try_from(size_of::<NOTIFYICONDATAW>()).unwrap(),
-        hWnd: hwnd,
-        uID: 1,
-        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
-        uCallbackMessage: CLICK,
-        // SAFETY: app.rc defines shared icon resource 1 in this module.
-        hIcon: unsafe { LoadIconW(module, std::ptr::without_provenance(1)) },
-        ..Default::default()
-    };
-    let tip = rows.join("\n");
-    for (unit, c) in data.szTip[..127].iter_mut().zip(tip.encode_utf16()) {
-        *unit = c;
-    }
-    // SAFETY: data contains a live window, shared icon and terminated tooltip.
-    unsafe { Shell_NotifyIconW(action, &raw const data) != 0 }
+#[derive(Clone)]
+struct View {
+    settings: Settings,
+    readings: Vec<Reading>,
+    frame: Frame,
 }
 
-fn item(menu: HMENU, flags: u32, id: usize, label: &str) {
-    let wide: Vec<_> = label.encode_utf16().chain([0]).collect();
-    // SAFETY: AppendMenu copies the terminated string into this live menu.
-    unsafe { AppendMenuW(menu, flags, id, wide.as_ptr()) };
+impl View {
+    fn new(settings: Settings) -> Self {
+        Self {
+            frame: Frame::default(),
+            readings: vec![Reading::Checking; settings.devices.len()],
+            settings,
+        }
+    }
+    fn rows(&self) -> Vec<String> {
+        self.settings
+            .devices
+            .iter()
+            .zip(&self.readings)
+            .map(|(d, r)| format!("{}   {}", d.name, r))
+            .collect()
+    }
 }
+impl State {
+    fn snapshot(&self) -> View {
+        self.view.lock().unwrap().clone()
+    }
 
-fn popup(hwnd: HWND, rows: &[String; 2]) -> i32 {
-    // SAFETY: no arguments, ownership stays here until DestroyMenu.
-    let menu = unsafe { CreatePopupMenu() };
-    if menu.is_null() {
-        return 0;
+    fn show_menu(&self, hwnd: HWND) {
+        let startup = Startup::read();
+        let current = self.snapshot();
+        let Some(action) = menu::popup(hwnd, &current, &startup) else {
+            return;
+        };
+        match action {
+            Action::Device(device) => {
+                let mut settings = current.settings;
+                settings.toggle(device);
+                if let Err(error) = settings.save() {
+                    alert(&error.to_string());
+                    return;
+                }
+                *self.view.lock().unwrap() = View::new(settings);
+                let _ = self.refresh.try_send(());
+            }
+            Action::Startup => startup.toggle(),
+            Action::Update => updates::handle(true),
+            Action::Refresh => {
+                let _ = self.refresh.try_send(());
+            }
+            Action::Exit => {
+                // SAFETY: menu commands run on this window's thread.
+                unsafe { PostQuitMessage(0) };
+            }
+        }
     }
-    for row in rows {
-        item(menu, MF_DISABLED, 0, row);
-    }
-    item(menu, MF_SEPARATOR, 0, "");
-    item(menu, MF_STRING, 1, "&Refresh now");
-    item(menu, MF_STRING, 2, "E&xit");
-    let mut pos = POINT::default();
-    // SAFETY: pos is writable.
-    unsafe { GetCursorPos(&raw mut pos) };
-    // SAFETY: hwnd is the receiving window, which must own the foreground for dismissal.
-    unsafe { SetForegroundWindow(hwnd) };
-    // SAFETY: both handles are live. TPM_RETURNCMD returns the selected command directly.
-    let command = unsafe {
-        TrackPopupMenu(
-            menu,
-            TPM_RETURNCMD | TPM_RIGHTBUTTON,
-            pos.x,
-            pos.y,
-            0,
-            hwnd,
-            null(),
-        )
-    };
-    // SAFETY: menu is no longer displayed.
-    unsafe { DestroyMenu(menu) };
-    // SAFETY: post a benign message as required for notification-area menus.
-    unsafe { PostMessageW(hwnd, WM_NULL, 0, 0) };
-    command
 }
 
 unsafe extern "system" fn window(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if let Some(state) = STATE.get() {
-        let rows = || {
-            state
-                .rows
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone()
-        };
         match msg {
-            CLICK if w == 1 && matches!(u32::try_from(l), Ok(WM_LBUTTONUP | WM_RBUTTONUP)) => {
-                match popup(hwnd, &rows()) {
-                    REFRESH => {
-                        let _ = state.refresh.try_send(());
-                    }
-                    EXIT => {
-                        // SAFETY: this is our own GUI thread.
-                        unsafe { PostQuitMessage(0) };
-                    }
-                    _ => {}
-                }
+            CLICK
+                if w == icon::ID && matches!(u32::try_from(l), Ok(WM_LBUTTONUP | WM_RBUTTONUP)) =>
+            {
+                state.show_menu(hwnd);
                 return 0;
             }
-            UPDATED => {
-                if !icon(hwnd, NIM_MODIFY, &rows()) {
-                    icon(hwnd, NIM_ADD, &rows());
-                }
+            WM_TIMER if w == icon::TIMER => {
+                let view = {
+                    let mut view = state.view.lock().unwrap();
+                    view.frame.advance();
+                    view.clone()
+                };
+                view.render(hwnd);
+                return 0;
+            }
+            updates::WAKE => {
+                updates::handle(false);
+                return 0;
+            }
+            UPDATED | WM_SETTINGCHANGE => {
+                state.snapshot().refresh_icon(hwnd);
                 return 0;
             }
             WM_DESTROY => {
@@ -135,7 +141,7 @@ unsafe extern "system" fn window(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                 return 0;
             }
             id if id != 0 && id == state.taskbar_created => {
-                icon(hwnd, NIM_ADD, &rows());
+                state.snapshot().refresh_icon(hwnd);
                 return 0;
             }
             _ => {}
@@ -180,32 +186,42 @@ fn create_window() -> io::Result<HWND> {
     Ok(hwnd)
 }
 
-fn labels([sony, razer]: [String; 2]) -> [String; 2] {
-    [
-        format!("Sony INZONE H9 II   {sony}"),
-        format!("Razer Viper V3 Pro   {razer}"),
-    ]
-}
-
 pub(super) fn run() -> io::Result<()> {
     let hwnd = create_window()?;
+    updates::init(hwnd);
     let (refresh, requests) = mpsc::sync_channel(1);
-    let initial = labels(["Checking…".into(), "Checking…".into()]);
+    let initial = View::new(Settings::load().unwrap_or_else(|e| {
+        alert(&e.to_string());
+        Settings::default()
+    }));
     let state = STATE.get_or_init(|| State {
         refresh,
-        rows: Mutex::new(initial.clone()),
+        view: Mutex::new(initial.clone()),
         // SAFETY: constant terminated wide string.
         taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
     });
-    icon(hwnd, NIM_ADD, &initial);
+    initial.refresh_icon(hwnd);
     let address = hwnd as usize;
     std::thread::spawn(move || {
         loop {
-            let rows = labels(crate::hid::poll());
-            *state.rows.lock().unwrap() = rows;
+            let devices = state.view.lock().unwrap().settings.devices.clone();
+            let readings = crate::hid::poll(&devices);
+            {
+                let mut view = state.view.lock().unwrap();
+                if !view
+                    .settings
+                    .devices
+                    .iter()
+                    .map(|d| d.key)
+                    .eq(devices.iter().map(|d| d.key))
+                {
+                    continue;
+                }
+                view.readings = readings;
+            }
             // SAFETY: PostMessage accepts a cross-thread window ID, with no borrowed payload.
             unsafe { PostMessageW(address as HWND, UPDATED, 0, 0) };
-            let _ = requests.recv_timeout(Duration::from_secs(30));
+            let _ = requests.recv_timeout(POLL_INTERVAL);
         }
     });
     let mut msg = MSG::default();
@@ -214,6 +230,6 @@ pub(super) fn run() -> io::Result<()> {
         // SAFETY: msg was filled by GetMessageW.
         unsafe { DispatchMessageW(&raw const msg) };
     }
-    icon(hwnd, NIM_DELETE, &initial);
+    icon::remove(hwnd);
     Ok(())
 }

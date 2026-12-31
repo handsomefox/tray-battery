@@ -3,22 +3,33 @@
 [![CI](https://github.com/handsomefox/tray-battery/actions/workflows/ci.yml/badge.svg)](https://github.com/handsomefox/tray-battery/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-See the battery level and charging state of a Sony INZONE H9 II and a Razer Viper V3 Pro in the Windows notification area. Tray Battery queries the USB HID devices directly. It runs without administrator rights, vendor software or a network connection.
+Monitor wireless headsets and mice from one Windows tray icon. Tray Battery reads USB HID status reports directly, without vendor software or administrator rights. It only needs a network connection when you check for updates.
 
 ## Install and use
 
 1. Download the Windows x86-64 ZIP from the [latest release](https://github.com/handsomefox/tray-battery/releases/latest). The release includes SHA256SUMS for verification.
 2. Extract the ZIP and run `tray-battery.exe`. On Windows 10 or 11 x64, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) if Windows reports a missing VCRUNTIME140.dll.
-3. Hover over the mint battery icon to see both readings. If Windows hides it, open the **^** menu next to the clock. You can drag the icon onto the taskbar.
+3. Look under the **^** arrow beside the clock. Drag the icon onto the taskbar to keep the meter visible.
+4. Click or right-click the icon and open **Devices**. Uncheck devices you don't own. At least one stays selected. Only selected devices are queried, and the selection is saved in `%LOCALAPPDATA%\tray-battery\devices.txt`.
 
-Click or right-click the icon for the same readings, **Refresh now** and **Exit**. The app checks at launch and waits 30 seconds between scans. Reopen the menu to see a new reading. To update, exit the running copy and replace it with the next release.
+## Read the meter
 
-Example readings
+Each selected device has a row, top to bottom in menu order. Hover for exact percentages and power status. A **+** means charging on Sony and Razer, or a connected power cable on HyperX. While a device reports charging below 100%, a highlight moves across its filled segments unless Windows animations are off. A dot means the power state is unknown. A dash and empty row mean there's no reading. If every reading is missing, the app shows its battery logo instead.
 
-```text
-Sony INZONE H9 II     86% · Charging
-Razer Viper V3 Pro    Wireless · 65% · Not charging
-```
+| Level | Meter |
+| --- | --- |
+| 66–100% | Four green segments |
+| 41–65% | Three yellow segments |
+| 21–40% | Two orange segments |
+| 0–20% | One red segment |
+
+The app checks at launch and waits 30 seconds between scans. Choose **Refresh now** for an immediate scan, then reopen the menu to see the result.
+
+## Startup and updates
+
+**Start with Windows** is off by default. It registers the current executable in your account's Run key. If you move the folder, launch the new copy and choose **Repair Start with Windows**. The app asks before changing the location. Windows Startup Apps settings and system policy can still prevent launch. Uncheck the option before deleting the app.
+
+**Check for updates** contacts GitHub and shows release notes. Confirm to download, verify and restart in place. The shared updater checks SHA256SUMS and GitHub asset digests before replacing the executable. If the folder is read-only, exit and extract a fresh copy to a writable folder. Version 0.1.0 requires one manual upgrade.
 
 ## Supported hardware
 
@@ -27,13 +38,16 @@ Razer Viper V3 Pro    Wireless · 65% · Not charging
 | Sony INZONE H9 II receiver in PC mode | 054C:0FA8 | 0–100% directly |
 | Razer Viper V3 Pro receiver | 1532:00C1 | 0–255 rounded to the nearest percent |
 | Razer Viper V3 Pro over USB | 1532:00C0 | Same scale, preferred when both connections work |
+| HyperX Cloud III Wireless receiver (experimental) | 03F0:05B7 | 0–100% directly, plus cable presence |
+
+HyperX support covers battery monitoring only. Cable presence does not establish whether current is flowing. The protocol is based on the [Linux driver](https://github.com/yaroslavtarasov2019/hx-cloud3-wireless-linux-driver) and [HyperXWM](https://github.com/Medprj/HyperXWM) and still needs verification on physical hardware.
 
 The app sends status queries only. It never changes accessory settings. It reads the charging flag separately from the connection type, so a plugged-in mouse can show **Not charging**.
 
 ## If a reading is missing
 
 - **Not detected** means Windows did not list a matching HID device. Check the receiver, the headset's PC mode switch or the mouse's USB data cable.
-- **Unavailable** means a matching device did not give a usable reading. Wake the mouse or turn on the headset, check the receiver light and refresh. If the problem persists, try closing INZONE Hub or Synapse. A sleeping wireless mouse can report zero, so the app retries and hides that value. A wired zero is valid.
+- **Unavailable** means a matching device did not give a usable reading. Wake the mouse or turn on the headset, check the receiver light and refresh. If the problem persists, try closing INZONE Hub, Synapse or NGENUITY. A sleeping wireless mouse can report zero, so the app retries and hides that value. A wired zero is valid.
 - **Charge state unknown** means the mouse returned a battery level but no valid charging flag.
 - **HID scan failed** means Windows could not list the interfaces. Refresh after devices finish connecting.
 

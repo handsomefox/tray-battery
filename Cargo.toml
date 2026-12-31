@@ -3,13 +3,16 @@ members = ["crates/battery-app"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/handsomefox/tray-battery"
 
 [workspace.dependencies]
-app-instance = { git = "https://github.com/handsomefox/app-internals", tag = "v0.3.1", version = "=0.3.1" }
+app-instance = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-folders = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-autostart = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
+app-update = { git = "https://github.com/handsomefox/app-internals", tag = "v0.4.0", version = "=0.4.0" }
 windows-sys = "=0.61.2"
 
 [profile.release]
