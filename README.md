@@ -3,93 +3,70 @@
 [![CI](https://github.com/handsomefox/tray-battery/actions/workflows/ci.yml/badge.svg)](https://github.com/handsomefox/tray-battery/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Monitor headsets, mice and controllers from one Windows tray icon. Tray Battery uses HID reports and Windows XInput, without vendor software or administrator rights. It only needs a network connection when you check for updates.
+Tray Battery shows the battery levels of supported headsets, mice, and controllers in one Windows tray icon. Hover over the icon for individual readings. Click it for the full list and settings.
 
-## Install and use
+[Download for Windows 10 or 11, x64](https://github.com/handsomefox/tray-battery/releases/latest) · [Supported devices and battery readings](docs/devices.md) · [Release notes](CHANGELOG.md)
 
-1. Download the Windows x86-64 ZIP from the [latest release](https://github.com/handsomefox/tray-battery/releases/latest). The release includes SHA256SUMS for verification.
-2. Extract the ZIP and run `tray-battery.exe`. On Windows 10 or 11 x64, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) if Windows reports a missing VCRUNTIME140.dll.
-3. Look under the **^** arrow beside the clock. Drag the icon onto the taskbar to keep the meter visible.
-4. Click or right-click the icon and open **Devices**. Each model has three display options.
+## Install Tray Battery
 
-| Option | Meter row | Tooltip and menu | Battery queries |
-| --- | --- | --- | --- |
-| Icon and tooltip | Yes | Yes | Yes |
-| Tooltip only | No | Yes | Yes |
-| Off | No | No | No |
+1. Download the Windows x86-64 ZIP from the [latest release](https://github.com/handsomefox/tray-battery/releases/latest). To verify the archive, compare its SHA-256 hash with the entry in `SHA256SUMS`.
+2. Extract the ZIP to a folder you can write to.
+3. Run `tray-battery.exe`.
+4. If the icon is hidden, open the **^** menu beside the clock. Drag the icon onto the taskbar to keep it visible.
 
-For example, choose **Icon and tooltip** for the INZONE and Viper, **Tooltip only** for Xbox and DualSense, and **Off** for the Cloud III. The meter shows two rows. Hover to check the controllers. If all active devices use **Tooltip only**, the battery logo stays in the tray.
+If Windows reports a missing `VCRUNTIME140.dll`, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
-Keep at least one model active. Your choices apply to all connected units of each model and are saved in `%LOCALAPPDATA%\tray-battery\devices.txt`. Devices enabled in older versions keep their meter rows.
+Tray Battery runs without administrator rights or vendor software. It connects to GitHub only when you check for updates.
 
-## Read the meter
+## Choose what appears on the icon
 
-Rows follow menu order. Each model on the icon shows its lowest available reading, so plugging in another controller doesn't shift other rows. Hover for battery readings and power status. Windows limits the tooltip to 127 characters. The app shortens readings to fit and shows an ellipsis if necessary. Click for the full list. A **+** means charging on Sony and Razer, or a connected power cable on HyperX. While a device reports charging below 100%, a highlight moves across its filled segments unless Windows animations are off. A dot means the power state is unknown. A dash and empty row mean there's no reading. If every reading is missing, the app shows its battery logo instead.
+Click the tray icon and open **Devices**. Choose a setting for each model.
 
-| Level | Meter |
-| --- | --- |
-| 66–100% | Four green segments |
-| 41–65% | Three yellow segments |
-| 21–40% | Two orange segments |
-| 0–20% | One red segment |
+- **Icon and tooltip** adds a row to the meter.
+- **Tooltip only** shows readings when you hover over the icon or open the menu.
+- **Off** stops battery checks for that model.
 
-The app checks at launch and waits 30 seconds between scans. Choose **Refresh now** for an immediate scan, then reopen the menu to see the result.
+For a two-row meter, set your headset and mouse to **Icon and tooltip**. Choose **Tooltip only** for your controllers. Turn off models you don't own.
 
-## Startup and updates
+The icon fits five rows. If the meter is full, switch one model to **Tooltip only** to free a row.
 
-**Start with Windows** is off by default. It registers the current executable in your account's Run key. If you move the folder, launch the new copy and choose **Repair Start with Windows**. The app asks before changing the location. Windows Startup Apps settings and system policy can still prevent launch. Uncheck the option before deleting the app.
+Controllers are off by default. Keep at least one model enabled. Tray Battery saves your choices in `%LOCALAPPDATA%\tray-battery\devices.txt`.
 
-**Check for updates** contacts GitHub and shows release notes. Confirm to download, verify and restart in place. The shared updater checks SHA256SUMS and GitHub asset digests before replacing the executable. If the folder is read-only, exit and extract a fresh copy to a writable folder. Version 0.1.0 requires one manual upgrade.
+## Check a battery
 
-## Supported hardware
+Read the meter from top to bottom in menu order. Four green segments mean at least 66% charge. One red segment means 20% or less. For Xbox controllers, the meter uses a [Bluetooth percentage or an XInput level](docs/devices.md#xbox-controllers).
 
-| Device | USB VID:PID | Battery report |
-| --- | --- | --- |
-| Sony INZONE H9 II receiver in PC mode | 054C:0FA8 | 0–100% directly |
-| Razer Viper V3 Pro receiver | 1532:00C1 | 0–255 rounded to the nearest percent |
-| Razer Viper V3 Pro over USB | 1532:00C0 | Same scale, preferred when both connections work |
-| HyperX Cloud III Wireless receiver (experimental) | 03F0:05B7 | 0–100% directly, plus cable presence |
-| Sony DualSense (experimental) | 054C:0CE6 | USB or extended Bluetooth input reports |
-| Xbox / XInput controllers | Windows player slots 1–4 | Empty, Low, Medium or Full |
+If you connect two controllers of the same model, the meter shows the lower reading. Open the menu to see both, each with a number such as `Sony DualSense (#1)`.
 
-### Controllers
+The menu below shows simulated readings for a headset, a mouse, and two controllers. The `~` marks an estimate.
 
-Controller monitoring is off by default. Your existing device selection stays unchanged after an update.
+![Tray menu showing the INZONE at 86%, the Viper at 65%, and two DualSense controllers at about 75% and 35%](docs/readings.png)
 
-**Xbox / XInput.** The menu lists each connected player slot separately, including wired controllers. Player numbers can change after reconnection. The meter shows the lowest known wireless level, from one red segment for Empty to four green segments for Full. [XInput](https://learn.microsoft.com/en-us/windows/win32/api/xinput/ns-xinput-xinput_battery_information) provides no exact percentage or charging flag. Wired and unknown battery types are excluded from the meter. Some Bluetooth drivers report Wired or Unknown. Other XInput-compatible devices, including virtual controllers, can appear here too.
+Tray Battery checks at launch and waits 30 seconds between scans. To check sooner, choose **Refresh now**. Reopen the menu to see the result.
 
-**DualSense.** The menu shows each standard controller with a valid report and labels its connection as USB or Bluetooth. The controller reports ten-point ranges, so `~65%` means 60–69%. USB and extended Bluetooth reports include charge status. Basic Bluetooth reports omit it. Tray Battery leaves the controller's input mode alone to avoid disrupting games. If the reading is unavailable, try a USB data cable. The report layout follows [SDL](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_ps5.c) and [hid-playstation](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c).
+## Restore a missing reading
 
-### Headsets and mouse
+First, check the [status message](docs/devices.md#status-messages) in the tray menu.
 
-HyperX support covers battery monitoring only. Cable presence does not establish whether current is flowing. The protocol is based on the [Linux driver](https://github.com/yaroslavtarasov2019/hx-cloud3-wireless-linux-driver) and [HyperXWM](https://github.com/Medprj/HyperXWM) and still needs verification on physical hardware.
+- For a headset, check the receiver light. Set the INZONE receiver to PC mode.
+- For a sleeping mouse, move the mouse to wake it.
+- For a PlayStation controller with no Bluetooth reading, try a USB data cable.
+- For an Xbox controller, check that Windows recognizes it as a game controller.
 
-Windows can expose several HID interfaces for one accessory. The app groups successful readings by device container, preferring USB where available. A receiver and a cable that Windows identifies as separate devices can appear separately. When several devices of the same model are connected, the menu and tooltip append `(#1)`, `(#2)` and so on. Xbox numbers follow the Windows player slots. HID numbers describe the current scan. Single devices have no suffix.
+Choose **Refresh now**. If a headset or mouse still shows **Unavailable**, close its vendor software and try again.
 
-The app sends status queries only. It never changes accessory settings. It reads the charging flag separately from the connection type, so a plugged-in mouse can show **Not charging**.
+## Start Tray Battery when you sign in
 
-## If a reading is missing
+Select **Start with Windows** in the tray menu. If you move the app, run it from the new folder and select **Repair Start with Windows**. Confirm the new location.
 
-- **Not detected** means Windows did not list a matching HID device. Check the receiver, the headset's PC mode switch or the USB data cable. For Xbox, check that Windows recognizes the controller through XInput.
-- **Unavailable** means a matching device did not give a usable reading. Wake the mouse or turn on the headset, check the receiver light and refresh. If the problem persists, try closing INZONE Hub, Synapse or NGENUITY. A sleeping wireless mouse can report zero, so the app retries and hides that value. A wired zero is valid.
-- **Power unknown** means the device returned a battery level but no valid charging or cable flag.
-- **HID scan failed** means Windows could not list the interfaces. Refresh after devices finish connecting.
+If the app doesn't start at sign-in, check **Startup apps** in Windows Settings. Before you delete the app, clear **Start with Windows**.
 
-## Build and test
+## Install an update
 
-Use the pinned Rust toolchain with the Visual Studio C++ build tools and Windows SDK on Windows.
+Choose **Check for updates** to read the release notes. If you confirm the download, Tray Battery checks the archive against `SHA256SUMS` and the GitHub asset digest. It then replaces the executable and restarts.
 
-```sh
-cargo build --release --locked -p battery-app
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo fmt --all -- --check
-```
+If you use version 0.1.0 or the app folder is read-only, exit Tray Battery. Extract the latest ZIP to a writable folder and run the new copy.
 
-The protocol tests also run on Linux. They exercise synthetic reports, including examples from the Sony headset and Razer mouse PowerShell probes. A live hardware check still requires the receivers.
+## Development
 
-Protocol references from the probes include [zoneout](https://github.com/marcinjakubowski/zoneout) for Sony audio status and [viper-tray](https://github.com/damianyoko/viper-tray) and [OpenRazer](https://github.com/openrazer/openrazer) for Razer feature reports.
-
-## License
-
-[MIT](LICENSE)
+[Build and test Tray Battery](docs/development.md) · [MIT license](LICENSE)
