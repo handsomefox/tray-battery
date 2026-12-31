@@ -5,7 +5,18 @@
 
 Tray Battery shows the battery levels of supported headsets, mice, and controllers in one Windows tray icon. Hover over the icon for individual readings. Click it for the full list and settings.
 
-[Download for Windows 10 or 11, x64](https://github.com/handsomefox/tray-battery/releases/latest) · [Supported devices and battery readings](docs/devices.md) · [Release notes](CHANGELOG.md)
+**[Download Tray Battery for Windows 10 or 11 (x64)](https://github.com/handsomefox/tray-battery/releases/latest)**
+
+## Contents
+
+| Using Tray Battery | Reference |
+| --- | --- |
+| [Install Tray Battery](#install-tray-battery) | [Supported devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md) |
+| [Choose what appears on the icon](#choose-what-appears-on-the-icon) | [Meter colors and symbols](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#meter) |
+| [Check a battery](#check-a-battery) | [Multiple devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#multiple-devices) |
+| [Restore a missing reading](#restore-a-missing-reading) | [Status messages](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#status-messages) |
+| [Start Tray Battery when you sign in](#start-tray-battery-when-you-sign-in) | [Release notes](https://github.com/handsomefox/tray-battery/blob/main/CHANGELOG.md) |
+| [Install an update](#install-an-update) | [Development](#development) |
 
 ## Install Tray Battery
 
@@ -34,19 +45,19 @@ Controllers are off by default. Keep at least one model enabled. Tray Battery sa
 
 ## Check a battery
 
-Read the meter from top to bottom in menu order. Four green segments mean at least 66% charge. One red segment means 20% or less. For Xbox controllers, the meter uses a [Bluetooth percentage or an XInput level](docs/devices.md#xbox-controllers).
+Read the meter from top to bottom in menu order. Four green segments mean at least 66% charge. One red segment means 20% or less. For Xbox controllers, the meter uses a [Bluetooth percentage or an XInput level](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#xbox-controllers).
 
 If you connect two controllers of the same model, the meter shows the lower reading. Open the menu to see both, each with a number such as `Sony DualSense (#1)`.
 
 The menu below shows simulated readings for a headset, a mouse, and two controllers. The `~` marks an estimate.
 
-![Tray menu showing the INZONE at 86%, the Viper at 65%, and two DualSense controllers at about 75% and 35%](docs/readings.png)
+![Tray menu showing the INZONE at 86%, the Viper at 65%, and two DualSense controllers at about 75% and 35%](https://raw.githubusercontent.com/handsomefox/tray-battery/main/docs/readings.png)
 
 Tray Battery checks at launch and waits 30 seconds between scans. To check sooner, choose **Refresh now**. Reopen the menu to see the result.
 
 ## Restore a missing reading
 
-First, check the [status message](docs/devices.md#status-messages) in the tray menu.
+First, check the [status message](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#status-messages) in the tray menu.
 
 - For a headset, check the receiver light. Set the INZONE receiver to PC mode.
 - For a sleeping mouse, move the mouse to wake it.
@@ -69,4 +80,6 @@ If you use version 0.1.0 or the app folder is read-only, exit Tray Battery. Extr
 
 ## Development
 
-[Build and test Tray Battery](docs/development.md) · [MIT license](LICENSE)
+- [Build and test Tray Battery](https://github.com/handsomefox/tray-battery/blob/main/docs/development.md)
+- [Battery protocols and device IDs](https://github.com/handsomefox/tray-battery/blob/main/docs/protocols.md)
+- [MIT license](LICENSE)

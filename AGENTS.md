@@ -2,7 +2,7 @@
 
 ## Writing
 
-Use the technical-writing and unslop skills for documentation, commit messages, and release notes. Write for the person who needs to act on the text. Name the exact menu command, device, or file. Keep setup in the README, hardware limits in [the device reference](docs/devices.md), and report details in [the protocol reference](docs/protocols.md). Keep the repository description current when hardware support changes. Distinguish tests on physical hardware from simulated reports.
+Use the technical-writing and unslop skills for documentation, commit messages, and release notes. Write for the person who needs to act on the text. Name the exact menu command, device, or file. Keep setup in the README, hardware limits in [the device reference](docs/devices.md), and report details in [the protocol reference](docs/protocols.md). Keep the README contents table in sync with its headings. The release ZIP includes only the executable, README, and license. Use full GitHub URLs for other files in the README. Keep the repository description current when hardware support changes. Distinguish tests on physical hardware from simulated reports.
 
 ## Design
 
