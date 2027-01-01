@@ -31,6 +31,8 @@ const POWER_CLASS: u8 = 0x07;
 const PAYLOAD_SIZE: u8 = 2;
 
 const STATUS_DONE: u8 = 2;
+/// The receiver did not reach the mouse.
+const STATUS_TIMEOUT: u8 = 4;
 const STATUS_UNSUPPORTED: u8 = 5;
 
 /// How long to wait for the answer, on each try. Waking the mouse takes longer.
@@ -72,53 +74,59 @@ impl Driver for Mouse {
     }
 
     fn read(&self, connection: Connection, handle: &mut dyn Handle, _: &AtomicBool) -> Status {
-        self.query(connection, handle).into()
+        match self.query(connection, handle) {
+            Ok(battery) => Status::Battery(battery),
+            Err(reason) => reason,
+        }
     }
 }
 
 impl Mouse {
-    fn query(&self, connection: Connection, handle: &mut dyn Handle) -> Option<Battery> {
+    /// Returns the status instead if there is no battery level.
+    fn query(&self, connection: Connection, handle: &mut dyn Handle) -> Result<Battery, Status> {
         // A sleeping mouse can answer zero through the receiver, so retry it, and
         // believe a zero that stays only over the cable.
         let raw = self.send(handle, Command::Charge, |raw| raw > 0)?;
         if raw == 0 && connection == Connection::Wireless {
-            return None;
+            return Err(Status::Off);
         }
         let power = match self.send(handle, Command::Charging, |flag| flag <= 1) {
-            Some(0) => Some(Power::NotCharging),
-            Some(1) => Some(Power::Charging),
+            Ok(0) => Some(Power::NotCharging),
+            Ok(1) => Some(Power::Charging),
             _ => None,
         };
-        Some(Battery {
-            charge: Charge::Exact(percentage(raw)?),
+        Ok(Battery {
+            charge: Charge::Exact(percentage(raw)),
             power,
         })
     }
 
     /// Sends a command until the mouse returns a value that `accept` takes. If it
-    /// never does, returns the last answer.
+    /// never does, returns the last answer, or the status that explains why
+    /// there is none.
     fn send(
         &self,
         handle: &mut dyn Handle,
         command: Command,
         accept: impl Fn(u8) -> bool,
-    ) -> Option<u8> {
+    ) -> Result<u8, Status> {
         let size = handle.capabilities().feature_size;
-        let mut answer = None;
+        let mut answer = Err(Status::Unavailable);
         for delay in REPLY_DELAYS {
             let mut report = self.request(command, size);
             if handle.exchange_feature(&mut report, delay).is_err() {
                 continue;
             }
-            if report[field::STATUS] == STATUS_UNSUPPORTED {
-                return None;
-            }
             // Another program's answer can still be in the buffer.
-            let is_ours = report[field::STATUS] == STATUS_DONE
-                && report[field::CLASS] == POWER_CLASS
-                && report[field::COMMAND] == command as u8;
-            answer = is_ours.then_some(report[field::VALUE]);
-            if answer.is_some_and(&accept) {
+            let is_ours =
+                report[field::CLASS] == POWER_CLASS && report[field::COMMAND] == command as u8;
+            answer = match report[field::STATUS] {
+                STATUS_UNSUPPORTED => return Err(Status::Unavailable),
+                STATUS_DONE if is_ours => Ok(report[field::VALUE]),
+                STATUS_TIMEOUT if is_ours => Err(Status::Off),
+                _ => Err(Status::Unavailable),
+            };
+            if answer.is_ok_and(&accept) {
                 break;
             }
         }
@@ -139,10 +147,13 @@ impl Mouse {
 }
 
 /// Converts a charge from 0 to 255 to the nearest percent.
-fn percentage(raw: u8) -> Option<Percentage> {
+fn percentage(raw: u8) -> Percentage {
     const FULL: u16 = 255;
     let percent = (u16::from(raw) * 100 + FULL / 2) / FULL;
-    Percentage::new(u8::try_from(percent).ok()?)
+    u8::try_from(percent)
+        .ok()
+        .and_then(Percentage::new)
+        .unwrap_or(Percentage::FULL)
 }
 
 #[cfg(test)]
@@ -178,7 +189,7 @@ mod tests {
         })
     }
 
-    fn text(connection: Connection, mouse: &Fake) -> Option<String> {
+    fn text(connection: Connection, mouse: &Fake) -> Result<String, Status> {
         VIPER
             .query(connection, &mut &*mouse)
             .map(|battery| battery.to_string())
@@ -189,14 +200,14 @@ mod tests {
         use Connection::{Usb, Wireless};
         for (connection, charge, charging, expected) in [
             // 166 is the value that the probe script read at 65%.
-            (Wireless, 166, 0, Some("65% · Not charging")),
-            (Usb, 255, 1, Some("100% · Charging")),
-            (Usb, 0, 1, Some("0% · Charging")),
-            (Wireless, 0, 0, None),
-            (Wireless, 128, 2, Some("50%")),
+            (Wireless, 166, 0, Ok("65% · Not charging")),
+            (Usb, 255, 1, Ok("100% · Charging")),
+            (Usb, 0, 1, Ok("0% · Charging")),
+            (Wireless, 0, 0, Err(Status::Off)),
+            (Wireless, 128, 2, Ok("50%")),
         ] {
             let mouse = mouse(charge, charging);
-            assert_eq!(text(connection, &mouse).as_deref(), expected);
+            assert_eq!(text(connection, &mouse), expected.map(str::to_owned));
         }
     }
 
@@ -205,7 +216,7 @@ mod tests {
         let mut answers = [
             // An answer to another program's request.
             (STATUS_DONE, 0x84, 1),
-            (STATUS_DONE, 0x80, 0),
+            (STATUS_TIMEOUT, 0x80, 0),
             (STATUS_DONE, 0x80, 200),
             (STATUS_UNSUPPORTED, 0x84, 0),
         ]
@@ -214,7 +225,7 @@ mod tests {
             (report[1], report[8], report[10]) = answers.next().expect("no more requests");
             Ok(())
         });
-        assert_eq!(text(Connection::Wireless, &mouse).as_deref(), Some("78%"));
+        assert_eq!(text(Connection::Wireless, &mouse), Ok("78%".to_owned()));
         let delays = mouse
             .state
             .borrow()
@@ -223,6 +234,24 @@ mod tests {
             .map(Duration::as_millis)
             .collect::<Vec<_>>();
         assert_eq!(delays, [80, 150, 250, 80]);
+    }
+
+    #[test]
+    fn says_why_there_is_no_level() {
+        let answering = |status: u8| {
+            Fake::new(ANY, MOUSE).responding(move |report, _| {
+                report[1] = status;
+                Ok(())
+            })
+        };
+        for (status, expected) in [
+            (STATUS_TIMEOUT, Status::Off),
+            (STATUS_UNSUPPORTED, Status::Unavailable),
+            (1, Status::Unavailable),
+        ] {
+            let mouse = answering(status);
+            assert_eq!(text(Connection::Wireless, &mouse), Err(expected));
+        }
     }
 
     #[test]

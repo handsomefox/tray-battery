@@ -33,7 +33,9 @@ pub(crate) fn scan(
         {
             let container = interface.container().map(Identity::Container);
             let Ok(mut handle) = interface.open(driver.access()) else {
-                found.add(container, connection, || Status::Unavailable);
+                found.add(container, connection, || {
+                    still_there(interface, Status::Unavailable)
+                });
                 continue;
             };
             if !driver.supports(handle.capabilities()) {
@@ -49,18 +51,25 @@ pub(crate) fn scan(
             };
             let identity = address.map(Identity::Address).or(container);
             found.add(identity, connection, || {
-                driver.read(connection, &mut *handle, enhanced_reports)
+                let status = driver.read(connection, &mut *handle, enhanced_reports);
+                still_there(interface, status)
             });
         }
     }
     // The device is connected, but not in a mode that reports its battery. That
     // is worth more to the user than "Not connected".
     if let Some(connection) = unsupported.filter(|_| found.units.is_empty()) {
-        found.add(None, connection, || Status::Unavailable);
+        found.add(None, connection, || Some(Status::Unavailable));
     }
     let mut units = found.units.into_iter().map(|(_, unit)| unit).collect();
     remove_idle_receivers(&mut units);
     units
+}
+
+/// Returns `None` for a device that is silent because it disconnected. Windows
+/// decides that only for a silent one, so it cannot hide a reading.
+fn still_there(interface: &impl Interface, status: Status) -> Option<Status> {
+    (status != Status::Unavailable || interface.is_connected()).then_some(status)
 }
 
 /// A device on its cable stops answering through its receiver, which stays
@@ -75,7 +84,7 @@ fn remove_idle_receivers(units: &mut Vec<Unit>) {
     units.retain(|unit| {
         let idle = cables > 0
             && unit.connection == Connection::Wireless
-            && unit.status == Status::Unavailable;
+            && matches!(unit.status, Status::Off | Status::Unavailable);
         cables -= usize::from(idle);
         !idle
     });
@@ -89,33 +98,36 @@ struct Found {
 impl Found {
     /// Records a unit, or a second way to reach one that is already there. Then
     /// `read` runs only if the first way gave no battery level. An interface
-    /// without an identity counts as a unit of its own.
+    /// without an identity counts as a unit of its own. `read` returns `None` for
+    /// a device that is gone.
     fn add(
         &mut self,
         identity: Option<Identity>,
         connection: Connection,
-        read: impl FnOnce() -> Status,
+        read: impl FnOnce() -> Option<Status>,
     ) {
         let known = self
             .units
             .iter_mut()
             .find(|(known, _)| identity.is_some() && *known == identity);
         if let Some((_, unit)) = known {
-            if unit.status.battery().is_none() {
-                let status = read();
-                if status != Status::Unavailable {
-                    unit.connection = connection;
-                    unit.status = status;
-                }
+            if unit.status.battery().is_none()
+                && let Some(status) = read()
+                && status != Status::Unavailable
+            {
+                unit.connection = connection;
+                unit.status = status;
             }
             return;
         }
-        let unit = Unit {
-            player: None,
-            connection,
-            status: read(),
-        };
-        self.units.push((identity, unit));
+        if let Some(status) = read() {
+            let unit = Unit {
+                player: None,
+                connection,
+                status,
+            };
+            self.units.push((identity, unit));
+        }
     }
 }
 
@@ -218,6 +230,18 @@ mod tests {
     }
 
     #[test]
+    fn a_silent_controller_that_disconnected_is_gone() {
+        let silent = || Fake::new(BLUETOOTH, GAMEPAD).disconnected();
+        let refused = silent().refusing_to_open();
+        assert_eq!(run(DUALSENSE, &[silent(), refused]), [""; 0]);
+        // What the controller sends counts for more than what Windows says.
+        assert_eq!(
+            run(DUALSENSE, &[bluetooth(1).disconnected()]),
+            ["Bluetooth BasicReports"]
+        );
+    }
+
+    #[test]
     fn the_cable_wins_and_the_receiver_fills_in() {
         let receiver = || mouse(VIPER_RECEIVER, 255).in_container(1);
         assert_eq!(
@@ -245,7 +269,7 @@ mod tests {
         // The second receiver has a mouse of its own.
         assert_eq!(
             run(VIPER, &[silent(2), cable(), silent(3)]),
-            ["USB 100% · Not charging", "Wireless Unavailable"]
+            ["USB 100% · Not charging", "Wireless Off"]
         );
         let other = mouse(VIPER_RECEIVER, 128).in_container(2);
         assert_eq!(

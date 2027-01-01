@@ -12,7 +12,7 @@ Tray Battery reads HID reports, Windows Bluetooth battery properties, and XInput
 | HyperX Cloud III Wireless | USB receiver | Percentage and cable connection |
 | Xbox Controller | Windows player slots 1 to 4 | Bluetooth percentage when available, otherwise one of four levels |
 
-The INZONE, the Viper, the standard DualSense over USB and Bluetooth, and an Xbox controller over Bluetooth were tested on real devices. Support for the DualSense Edge, the DualShock 4, and the Cloud III was tested only with simulated reports.
+The INZONE, the Viper, the standard DualSense over USB and Bluetooth, and an Xbox controller over Bluetooth were tested on real devices. Support for the DualSense Edge, the DualShock 4, and the Cloud III was tested only with simulated reports. If you own one of these, [say whether it works](https://github.com/handsomefox/tray-battery/issues).
 
 ## Meter
 
@@ -24,6 +24,8 @@ The icon shows the lowest available reading of each model that you keep on it. O
 | Yellow | 41% to 65% | Medium |
 | Orange | 21% to 40% | Low |
 | Red | 0% to 20% | Empty |
+
+**Settings** → **Notifications** → **Low battery level** moves the limit between orange and red to 10% or 30%.
 
 A faint battery or bar has no reading.
 
@@ -57,9 +59,13 @@ These devices have no estimate:
 - Two or more connected devices of the same model. Tray Battery can't tell which reading belongs to which device from one check to the next.
 - Devices on a USB cable that don't say that they charge, such as the Cloud III.
 
-## Low battery alerts
+## Notifications
 
-An alert appears when a device on battery power reports 20% or less, or the XInput level **Empty**. Each model gets one alert, and then none until you charge the device or its reading is back at 30% or **Medium**. If a device is **Off**, it gets no alert.
+A low battery notification appears when a device on battery power reports the **Low battery level** or less, or the XInput level **Empty**. Each model gets one notification, and then none until you charge the device or its reading is back at **Medium** or ten points above the limit.
+
+If you switch on **Fully charged**, a notification appears when a device that you plugged in below 95% reaches 100%. Tray Battery has to see the device charge first, so a device that is already full when the app starts gets none. If several devices of one model are connected, the notification waits until all of them are full. Controllers that report only a level get none.
+
+If a device is **Off**, it gets no notifications.
 
 ## Xbox controllers
 
@@ -73,6 +79,8 @@ Some Bluetooth drivers report a wired connection or an unknown battery type. Oth
 
 ## PlayStation controllers
 
+Windows can keep listing a controller after its Bluetooth connection ends. If the controller is silent and Windows says that it is disconnected, Tray Battery shows **Not connected**.
+
 DualSense, DualSense Edge, and DualShock 4 controllers report charge in ten-point intervals. For example, `~65%` means 60% to 69%. Basic Bluetooth reports omit battery data. A USB data cable lets Tray Battery read the charge without changing the controller's Bluetooth mode.
 
 The setting **Enhanced DualSense reports** applies to the standard DualSense only. It starts off. When enabled, Tray Battery requests enhanced reports from each DualSense in basic Bluetooth mode, unless the model is **Off**. It asks again after a controller reconnects.
@@ -81,7 +89,7 @@ Turning the setting off stops future requests. Controllers already in enhanced m
 
 ## Razer Viper V3 Pro
 
-A sleeping mouse can report zero over the receiver. Tray Battery retries the request and hides a wireless zero. A wired zero is valid. A mouse connected by cable can report that it isn't charging.
+A sleeping mouse can report zero over the receiver. Tray Battery retries the request, and if the zero stays, shows **Off or asleep**. A wired zero is valid. A mouse connected by cable can report that it isn't charging.
 
 While the mouse is on its cable, the receiver stays plugged in and has no mouse to answer for. Tray Battery shows only the mouse on the cable. If you have two of these mice, and one is on its cable while the other sleeps, the sleeping one can be missing until its receiver answers.
 
@@ -90,6 +98,7 @@ While the mouse is on its cable, the receiver stays plugged in and has no mouse 
 | Message | Meaning |
 | --- | --- |
 | **Not connected** | Windows listed no matching HID device, or neither Bluetooth nor XInput found an Xbox controller. |
+| **Off or asleep** | The receiver is plugged in and says that it can't reach the headset or the mouse. |
 | **Not responding** | Windows listed a matching device, but Tray Battery received no usable reading. |
 | **Basic mode, no battery data** | A PlayStation controller on Bluetooth sends reports without a battery level. |
 | **HID scan failed** | Windows couldn't list the HID interfaces. |

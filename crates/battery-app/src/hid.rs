@@ -46,6 +46,12 @@ impl PathIds {
     }
 }
 
+impl PathIds {
+    pub(crate) fn is_bluetooth(self) -> bool {
+        self.bus == Bus::Bluetooth
+    }
+}
+
 /// A product that a driver looks for, and how it is connected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct HardwareId {
@@ -165,6 +171,10 @@ pub(crate) trait Interface {
 
     fn container(&self) -> Option<ContainerId>;
 
+    /// Windows can keep listing a Bluetooth device after it disconnects.
+    /// Returns `true` if nothing says that it did.
+    fn is_connected(&self) -> bool;
+
     /// The address that Windows stores for a paired Bluetooth device.
     fn bluetooth_address(&self) -> Option<Address>;
     /// Returns the Windows error, such as access denied while another program
@@ -231,6 +241,7 @@ pub(crate) mod fake {
         pub(crate) ids: PathIds,
         pub(crate) container: Option<ContainerId>,
         pub(crate) address: Option<Address>,
+        pub(crate) is_connected: bool,
         pub(crate) capabilities: Capabilities,
         pub(crate) state: RefCell<State>,
     }
@@ -250,6 +261,7 @@ pub(crate) mod fake {
                 ids: PathIds::parse(path).expect("a path with IDs"),
                 container: None,
                 address: None,
+                is_connected: true,
                 capabilities,
                 state: RefCell::new(State {
                     refuses_to_open: false,
@@ -268,6 +280,11 @@ pub(crate) mod fake {
 
         pub(crate) fn with_address(mut self, id: u8) -> Self {
             self.address = Address::new([id; 6]);
+            self
+        }
+
+        pub(crate) fn disconnected(mut self) -> Self {
+            self.is_connected = false;
             self
         }
 
@@ -297,6 +314,10 @@ pub(crate) mod fake {
 
         fn container(&self) -> Option<ContainerId> {
             self.container
+        }
+
+        fn is_connected(&self) -> bool {
+            self.is_connected
         }
 
         fn bluetooth_address(&self) -> Option<Address> {

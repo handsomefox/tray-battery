@@ -4,11 +4,14 @@
 //! a device keeps its place while it is unplugged. The file has a line for each
 //! remembered model, in display order: its key for a meter row, or the key
 //! after `tooltip:` or `off:`. The line `enhanced:dualsense` allows enhanced
-//! Bluetooth reports. `estimates:off` and `alerts:off` turn those off. A key
-//! after `low:` is a model whose low battery the user already knows about.
+//! Bluetooth reports. `estimates:off` and `alerts:off` turn those off, and
+//! `alerts:full` turns on the alert for a full battery. The percentage after
+//! `low-limit:` is where a battery counts as low. A key after `low:` is a model
+//! whose low battery the user already knows about.
 
 use std::fmt;
 
+use crate::battery::Percentage;
 use crate::drawing::meter::MAX_ROWS;
 use crate::drivers::{Device, by_key};
 
@@ -17,6 +20,8 @@ const OFF_PREFIX: &str = "off:";
 const ENHANCED_REPORTS: &str = "enhanced:dualsense";
 const NO_ESTIMATES: &str = "estimates:off";
 const NO_ALERTS: &str = "alerts:off";
+const FULL_ALERTS: &str = "alerts:full";
+const LOW_LIMIT_PREFIX: &str = "low-limit:";
 const LOW_PREFIX: &str = "low:";
 
 /// Where a model's readings show up.
@@ -44,6 +49,13 @@ impl fmt::Display for Visibility {
     }
 }
 
+/// Whether to show a notification when a battery gets low, and when it is full.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Alerts {
+    pub(crate) low: bool,
+    pub(crate) full: bool,
+}
+
 /// The remembered models. At most [`MAX_ROWS`] of them are on the icon.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Settings {
@@ -53,8 +65,9 @@ pub(crate) struct Settings {
     pub(crate) enhanced_reports: bool,
     /// Whether to learn how long each battery lasts, and show the time left.
     pub(crate) estimates: bool,
-    /// Whether to show a notification when a battery gets low.
-    pub(crate) alerts: bool,
+    pub(crate) alerts: Alerts,
+    /// One of [`Percentage::LOW_LIMITS`].
+    low_limit: Percentage,
     /// The models with a low battery that had their alert. This is saved, so
     /// that a restart does not repeat the alert.
     low: Vec<&'static Device>,
@@ -66,7 +79,11 @@ impl Default for Settings {
             devices: Vec::new(),
             enhanced_reports: false,
             estimates: true,
-            alerts: true,
+            alerts: Alerts {
+                low: true,
+                full: false,
+            },
+            low_limit: Percentage::DEFAULT_LOW_LIMIT,
             low: Vec::new(),
         }
     }
@@ -80,17 +97,26 @@ impl Settings {
             match line {
                 ENHANCED_REPORTS => settings.enhanced_reports = true,
                 NO_ESTIMATES => settings.estimates = false,
-                NO_ALERTS => settings.alerts = false,
-                _ => settings.parse_device(line),
+                NO_ALERTS => settings.alerts.low = false,
+                FULL_ALERTS => settings.alerts.full = true,
+                _ => settings.parse_line(line),
             }
         }
         settings
     }
 
-    fn parse_device(&mut self, line: &str) {
+    /// Reads a line that has a value after its prefix.
+    fn parse_line(&mut self, line: &str) {
         if let Some(key) = line.strip_prefix(LOW_PREFIX) {
             if let Some(device) = by_key(key) {
                 self.set_low(device, true);
+            }
+            return;
+        }
+        if let Some(limit) = line.strip_prefix(LOW_LIMIT_PREFIX) {
+            let mut limits = Percentage::LOW_LIMITS.into_iter();
+            if let Some(known) = limits.find(|known| known.get().to_string() == limit) {
+                self.low_limit = known;
             }
             return;
         }
@@ -119,16 +145,23 @@ impl Settings {
         let switches = [
             (self.enhanced_reports, ENHANCED_REPORTS),
             (!self.estimates, NO_ESTIMATES),
-            (!self.alerts, NO_ALERTS),
+            (!self.alerts.low, NO_ALERTS),
+            (self.alerts.full, FULL_ALERTS),
         ]
         .into_iter()
         .filter(|(is_written, _)| *is_written)
         .map(|(_, line)| format!("{line}\n"));
+        let low_limit = (self.low_limit != Percentage::DEFAULT_LOW_LIMIT)
+            .then(|| format!("{LOW_LIMIT_PREFIX}{}\n", self.low_limit.get()));
         let low = self
             .low
             .iter()
             .map(|device| format!("{LOW_PREFIX}{}\n", device.key));
-        devices.chain(switches).chain(low).collect()
+        devices
+            .chain(switches)
+            .chain(low_limit)
+            .chain(low)
+            .collect()
     }
 
     /// Every remembered model, in display order.
@@ -186,6 +219,19 @@ impl Settings {
         is_low != was_low
     }
 
+    pub(crate) fn low_limit(&self) -> Percentage {
+        self.low_limit
+    }
+
+    /// Changes where a battery counts as low. An alert at a higher limit does
+    /// not stand for one at a lower limit.
+    pub(crate) fn set_low_limit(&mut self, limit: Percentage) {
+        if limit < self.low_limit {
+            self.low.clear();
+        }
+        self.low_limit = limit;
+    }
+
     /// Changes a remembered model. If the meter has no free row for it, it
     /// stays in the tooltip.
     pub(crate) fn set(&mut self, device: &Device, visibility: Visibility) {
@@ -232,7 +278,8 @@ mod tests {
         let text = "viper-v3-pro\r\ntooltip:xinput\r\ntooltip:dualsense\r\nenhanced:dualsense";
         let settings = Settings::parse(text);
         assert!(settings.enhanced_reports);
-        assert!(settings.estimates && settings.alerts);
+        assert!(settings.estimates && settings.alerts.low && !settings.alerts.full);
+        assert_eq!(settings.low_limit(), Percentage::DEFAULT_LOW_LIMIT);
         assert_eq!(settings.shown().count(), 3);
         assert_eq!(settings.on_icon().count(), 1);
     }
@@ -240,7 +287,7 @@ mod tests {
     #[test]
     fn saved_text_reads_back_in_the_same_order() {
         let text = "tooltip:dualsense\nviper-v3-pro\noff:xinput\nenhanced:dualsense\n\
-                    estimates:off\nalerts:off\nlow:viper-v3-pro\n";
+                    estimates:off\nalerts:off\nalerts:full\nlow-limit:30\nlow:viper-v3-pro\n";
         let mut settings = Settings::parse(text);
         assert_eq!(settings.to_text(), text);
         assert_eq!(settings.shown().count(), 2);
@@ -250,8 +297,19 @@ mod tests {
 
     #[test]
     fn unknown_and_repeated_lines_are_skipped() {
-        let settings = Settings::parse("future-mouse\n\nxinput\noff:xinput\nenhanced:other\n");
+        let settings =
+            Settings::parse("future-mouse\n\nxinput\noff:xinput\nenhanced:other\nlow-limit:5\n");
         assert_eq!(settings.to_text(), "xinput\n");
+    }
+
+    #[test]
+    fn a_lower_limit_gets_its_own_alert() {
+        let [lowest, _, highest] = Percentage::LOW_LIMITS;
+        let mut settings = Settings::parse("viper-v3-pro\nlow:viper-v3-pro\n");
+        settings.set_low_limit(highest);
+        assert!(!settings.set_low(device("viper-v3-pro"), true));
+        settings.set_low_limit(lowest);
+        assert!(settings.set_low(device("viper-v3-pro"), true));
     }
 
     #[test]

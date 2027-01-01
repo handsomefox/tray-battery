@@ -1,5 +1,6 @@
 //! What the pages of the panel say, and what a click on each line does.
 
+use crate::battery::Percentage;
 use crate::drawing::meter::MAX_ROWS;
 use crate::drivers::{Device, Kind, catalog};
 use crate::labels::Row;
@@ -10,6 +11,7 @@ pub(crate) enum View {
     /// The first page.
     Readings,
     Settings,
+    Notifications,
     /// Every supported model.
     Devices,
     Device(&'static Device),
@@ -21,6 +23,7 @@ pub(crate) enum View {
 pub(crate) enum Action {
     Open(View),
     Toggle(Switch),
+    SetLowLimit(Percentage),
     SetVisibility(&'static Device, Visibility),
     Forget(&'static Device),
     CheckForUpdates,
@@ -33,7 +36,8 @@ pub(crate) enum Action {
 pub(crate) enum Switch {
     Autostart,
     Estimates,
-    Alerts,
+    LowAlerts,
+    FullAlerts,
     EnhancedReports,
 }
 
@@ -113,6 +117,7 @@ mod picture {
     pub(super) const POWER: char = '\u{e7e8}';
     pub(super) const CLOCK: char = '\u{e823}';
     pub(super) const BELL: char = '\u{ea8f}';
+    pub(super) const BOLT: char = '\u{e945}';
     pub(super) const BLUETOOTH: char = '\u{e702}';
     pub(super) const GLOBE: char = '\u{e774}';
     pub(super) const SYNC: char = '\u{e895}';
@@ -176,40 +181,31 @@ impl Page {
     }
 
     pub(crate) fn settings(settings: &Settings, starts_with_windows: bool) -> Self {
-        let switch = |picture, name, detail, is_on, switch| {
-            Entry::new(
-                Start::Picture(picture),
-                name,
-                detail,
-                End::Switch(is_on),
-                Some(Action::Toggle(switch)),
-            )
-        };
         Self {
             title: Some("Settings"),
             entries: vec![
-                switch(
+                Entry::switch(
                     picture::POWER,
                     "Start with Windows",
                     "",
                     starts_with_windows,
                     Switch::Autostart,
                 ),
-                switch(
+                Entry::switch(
                     picture::CLOCK,
                     "Battery estimates",
                     "Show the time left",
                     settings.estimates,
                     Switch::Estimates,
                 ),
-                switch(
-                    picture::BELL,
-                    "Low battery alerts",
-                    "Notify once at 20% or less",
-                    settings.alerts,
-                    Switch::Alerts,
+                Entry::new(
+                    Start::Picture(picture::BELL),
+                    "Notifications",
+                    "When a battery is low or full",
+                    End::Page(None),
+                    Some(Action::Open(View::Notifications)),
                 ),
-                switch(
+                Entry::switch(
                     picture::BLUETOOTH,
                     "Enhanced DualSense reports",
                     "Read its battery over Bluetooth",
@@ -224,6 +220,40 @@ impl Page {
                     Some(Action::Open(View::Devices)),
                 ),
             ],
+        }
+    }
+
+    pub(crate) fn notifications(settings: &Settings) -> Self {
+        let limit = settings.low_limit();
+        let mut entries = vec![
+            Entry::switch(
+                picture::BELL,
+                "Low battery",
+                &format!("Notify once at {}% or less", limit.get()),
+                settings.alerts.low,
+                Switch::LowAlerts,
+            ),
+            Entry::switch(
+                picture::BOLT,
+                "Fully charged",
+                "Notify when you can unplug a device",
+                settings.alerts.full,
+                Switch::FullAlerts,
+            ),
+            Entry::heading("Low battery level"),
+        ];
+        entries.extend(Percentage::LOW_LIMITS.map(|choice| {
+            Entry::new(
+                Start::Radio(choice == limit),
+                &format!("{}% or less", choice.get()),
+                "",
+                End::Nothing,
+                Some(Action::SetLowLimit(choice)),
+            )
+        }));
+        Self {
+            title: Some("Notifications"),
+            entries,
         }
     }
 
@@ -269,10 +299,6 @@ impl Page {
     }
 
     pub(crate) fn devices(settings: &Settings) -> Self {
-        let heading = |text| Entry {
-            line: Line::Heading(text),
-            action: None,
-        };
         let known: Vec<_> = settings
             .devices()
             .filter_map(|device| {
@@ -300,7 +326,7 @@ impl Page {
         };
         for (text, group) in [("Your devices", known), (supported, others)] {
             if !group.is_empty() {
-                entries.push(heading(text));
+                entries.push(Entry::heading(text));
                 entries.extend(group);
             }
         }
@@ -403,6 +429,23 @@ impl Entry {
             action,
         }
     }
+
+    fn switch(picture: char, name: &str, detail: &str, is_on: bool, switch: Switch) -> Self {
+        Self::new(
+            Start::Picture(picture),
+            name,
+            detail,
+            End::Switch(is_on),
+            Some(Action::Toggle(switch)),
+        )
+    }
+
+    fn heading(text: &'static str) -> Self {
+        Self {
+            line: Line::Heading(text),
+            action: None,
+        }
+    }
 }
 
 impl Entry {
@@ -495,16 +538,27 @@ mod tests {
 
     #[test]
     fn the_settings_say_what_is_on() {
-        let settings = Settings::parse("viper-v3-pro\noff:dualsense\nalerts:off");
+        let settings = Settings::parse("viper-v3-pro\noff:dualsense\nalerts:off\nlow-limit:30");
         let page = Page::settings(&settings, true);
         assert_eq!(
             spoken(&page),
             [
                 "Start with Windows, On",
                 "Battery estimates, On, Show the time left",
-                "Low battery alerts, Off, Notify once at 20% or less",
+                "Notifications, When a battery is low or full",
                 "Enhanced DualSense reports, Off, Read its battery over Bluetooth",
                 "Devices, Choose what to show, and see what is supported",
+            ]
+        );
+        assert_eq!(
+            spoken(&Page::notifications(&settings)),
+            [
+                "Low battery, Off, Notify once at 30% or less",
+                "Fully charged, Off, Notify when you can unplug a device",
+                "Low battery level",
+                "10% or less, Not selected",
+                "20% or less, Not selected",
+                "30% or less, Selected",
             ]
         );
         let page = Page::devices(&settings);
@@ -529,7 +583,14 @@ mod tests {
                 let reading = crate::reading::Reading::Checking;
                 (
                     device,
-                    crate::labels::rows(device, &reading, None, None).remove(0),
+                    crate::labels::rows(
+                        device,
+                        &reading,
+                        None,
+                        None,
+                        Percentage::DEFAULT_LOW_LIMIT,
+                    )
+                    .remove(0),
                 )
             };
             Page::readings(keys.iter().map(row).collect())

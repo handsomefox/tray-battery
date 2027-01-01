@@ -1,6 +1,6 @@
 //! The text for the panel, the tooltip, and the alerts.
 
-use crate::battery::{Battery, Charge, Power};
+use crate::battery::{Battery, Charge, Percentage, Power};
 use crate::drivers::{Device, Kind};
 use crate::history::TimeLeft;
 use crate::reading::{Connection, Reading, Status, Unit};
@@ -44,12 +44,13 @@ impl Row {
 
 /// Returns a row for each unit, or one row that says why there are none.
 /// `time_left` belongs to the only unit, and `last` is the newest reading that
-/// the app remembers.
+/// the app remembers. A battery is low at `low_limit`.
 pub(crate) fn rows(
     device: &Device,
     reading: &Reading,
     time_left: Option<TimeLeft>,
     last: Option<Charge>,
+    low_limit: Percentage,
 ) -> Vec<Row> {
     let row = Row {
         name: device.name.to_owned(),
@@ -64,7 +65,7 @@ pub(crate) fn rows(
         Reading::ScanFailed => "HID scan failed",
         Reading::Scanned(units) => match units.as_slice() {
             [] => "Not connected",
-            [unit] => return vec![unit_row(row, unit, time_left, last)],
+            [unit] => return vec![unit_row(row, unit, time_left, last, low_limit)],
             units => {
                 let numbered = |(position, unit): (usize, &Unit)| {
                     let number = unit.player.unwrap_or(position);
@@ -72,7 +73,7 @@ pub(crate) fn rows(
                         name: format!("{} (#{number})", row.name),
                         ..row.clone()
                     };
-                    unit_row(row, unit, None, None)
+                    unit_row(row, unit, None, None, low_limit)
                 };
                 return (1..).zip(units).map(numbered).collect();
             }
@@ -81,9 +82,26 @@ pub(crate) fn rows(
     vec![old_row(row, message, last)]
 }
 
-fn unit_row(row: Row, unit: &Unit, time_left: Option<TimeLeft>, last: Option<Charge>) -> Row {
+fn unit_row(
+    row: Row,
+    unit: &Unit,
+    time_left: Option<TimeLeft>,
+    last: Option<Charge>,
+    low_limit: Percentage,
+) -> Row {
     let message = match unit.status {
-        Status::Battery(battery) => return battery_row(row, unit, battery, time_left),
+        Status::Battery(battery) => {
+            let row = battery_row(row, unit, battery, time_left);
+            return if unit.is_low(low_limit) {
+                Row {
+                    tone: Tone::Low,
+                    ..row
+                }
+            } else {
+                row
+            };
+        }
+        Status::Off => return old_row(row, "Off or asleep", last),
         Status::Unavailable => return old_row(row, "Not responding", last),
         Status::BasicReports => "Basic mode, no battery data".to_owned(),
         Status::NoBatteryData if unit.connection == Connection::Unknown => {
@@ -111,8 +129,6 @@ fn battery_row(row: Row, unit: &Unit, battery: Battery, time_left: Option<TimeLe
     Row {
         tone: if battery.is_filling() {
             Tone::Charging
-        } else if unit.is_low() {
-            Tone::Low
         } else {
             Tone::Normal
         },
@@ -182,7 +198,7 @@ fn width(text: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::battery::{Level, Percentage};
+    use crate::battery::Level;
     use crate::drivers::by_key;
     use crate::history::History;
     use std::time::Instant;
@@ -208,7 +224,7 @@ mod tests {
 
     fn only(reading: &Reading, last: Option<Charge>) -> Row {
         let device = by_key("viper-v3-pro").unwrap();
-        let mut rows = rows(device, reading, None, last);
+        let mut rows = rows(device, reading, None, last, Percentage::DEFAULT_LOW_LIMIT);
         assert_eq!(rows.len(), 1);
         rows.remove(0)
     }
@@ -264,6 +280,7 @@ mod tests {
                 &reading,
                 history.time_left(device, &reading),
                 history.last(device),
+                Percentage::DEFAULT_LOW_LIMIT,
             )
             .remove(0)
         };
@@ -275,12 +292,13 @@ mod tests {
 
     #[test]
     fn a_device_without_a_reading_shows_the_last_one() {
-        let asleep = || Reading::Scanned(vec![unit(Connection::Wireless, Status::Unavailable)]);
+        let silent = |status| Reading::Scanned(vec![unit(Connection::Wireless, status)]);
         for (reading, message) in [
             (Reading::Checking, "Checking…"),
             (Reading::ScanFailed, "HID scan failed"),
             (Reading::Scanned(Vec::new()), "Not connected"),
-            (asleep(), "Not responding"),
+            (silent(Status::Off), "Off or asleep"),
+            (silent(Status::Unavailable), "Not responding"),
         ] {
             let row = only(&reading, Some(exact(40)));
             assert_eq!((row.tone, row.charge), (Tone::Old, Some(exact(40))));
@@ -303,10 +321,16 @@ mod tests {
         });
         let texts = |key: &str, units: Vec<Unit>| -> Vec<(String, String)> {
             let reading = Reading::Scanned(units);
-            rows(by_key(key).unwrap(), &reading, None, Some(exact(50)))
-                .into_iter()
-                .map(|row| (row.name, row.brief))
-                .collect()
+            rows(
+                by_key(key).unwrap(),
+                &reading,
+                None,
+                Some(exact(50)),
+                Percentage::DEFAULT_LOW_LIMIT,
+            )
+            .into_iter()
+            .map(|row| (row.name, row.brief))
+            .collect()
         };
         assert_eq!(
             texts(

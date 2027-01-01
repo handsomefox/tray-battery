@@ -16,7 +16,13 @@ pub(super) const DEVICE: Device = Device {
     source: Source::Hid(&CloudIii),
 };
 
-const HARDWARE: &[HardwareId] = &[HardwareId::receiver(VENDOR, 0x05b7).on_interface(3)];
+const HARDWARE: &[HardwareId] = &[
+    HardwareId::receiver(VENDOR, 0x05b7).on_interface(3),
+    // The interface number of these is not known, so the size of the reports
+    // finds the right one.
+    HardwareId::receiver(VENDOR, 0x0c9d),
+    HardwareId::receiver(VENDOR, 0x0fcc),
+];
 
 const REPORT_SIZE: usize = 62;
 const REPORT_ID: u8 = 0x66;
@@ -75,13 +81,13 @@ impl Driver for CloudIii {
     }
 
     fn read(&self, _: Connection, handle: &mut dyn Handle, _: &AtomicBool) -> Status {
-        query(handle).into()
+        query(handle).unwrap_or(Status::Unavailable)
     }
 }
 
-fn query(handle: &mut dyn Handle) -> Option<Battery> {
+fn query(handle: &mut dyn Handle) -> Option<Status> {
     if Query::Connected.ask(handle)? != 1 {
-        return None;
+        return Some(Status::Off);
     }
     let percent = Percentage::new(Query::Percent.ask(handle)?)?;
     let power = match Query::Cable.ask(handle) {
@@ -89,10 +95,10 @@ fn query(handle: &mut dyn Handle) -> Option<Battery> {
         Some(1) => Some(Power::CableConnected),
         _ => None,
     };
-    Some(Battery {
+    Some(Status::Battery(Battery {
         charge: Charge::Exact(percent),
         power,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -107,7 +113,7 @@ mod tests {
         feature_size: 0,
     };
 
-    fn headset(connected: u8, percent: u8, cable: Option<u8>) -> Option<String> {
+    fn headset(connected: u8, percent: u8, cable: Option<u8>) -> Option<Status> {
         let headset = Fake::new(ANY, COLLECTION).responding(move |request, input| {
             assert_eq!(request.len(), REPORT_SIZE);
             assert_eq!(request[0], 0x66);
@@ -119,22 +125,23 @@ mod tests {
             });
             Ok(())
         });
-        query(&mut &headset).map(|battery| battery.to_string())
+        query(&mut &headset)
+    }
+
+    fn text(status: Option<Status>) -> String {
+        status.and_then(Status::battery).unwrap().to_string()
     }
 
     #[test]
     fn reads_the_level_and_the_cable() {
-        assert_eq!(headset(1, 77, Some(0)).as_deref(), Some("77% · On battery"));
-        assert_eq!(
-            headset(1, 77, Some(1)).as_deref(),
-            Some("77% · Cable connected")
-        );
-        assert_eq!(headset(1, 77, None).as_deref(), Some("77%"));
+        assert_eq!(text(headset(1, 77, Some(0))), "77% · On battery");
+        assert_eq!(text(headset(1, 77, Some(1))), "77% · Cable connected");
+        assert_eq!(text(headset(1, 77, None)), "77%");
     }
 
     #[test]
     fn a_headset_that_is_off_has_no_reading() {
-        assert_eq!(headset(0, 77, Some(0)), None);
+        assert_eq!(headset(0, 77, Some(0)), Some(Status::Off));
         assert_eq!(headset(1, 101, Some(0)), None);
     }
 

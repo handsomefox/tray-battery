@@ -31,6 +31,7 @@ use windows_sys::Win32::System::IO::{
 };
 use windows_sys::core::GUID;
 
+use super::bluetooth;
 use super::devnode::DevNode;
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -138,6 +139,14 @@ impl Interface for HidInterface {
         self.devnode()?
             .property(&DEVPKEY_Device_ContainerId, DEVPROP_TYPE_GUID)
             .filter(|id| *id != [0; 16])
+    }
+
+    fn is_connected(&self) -> bool {
+        !self.ids.is_bluetooth()
+            || self
+                .container()
+                .and_then(bluetooth::is_connected)
+                .unwrap_or(true)
     }
 
     fn bluetooth_address(&self) -> Option<Address> {

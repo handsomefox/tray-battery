@@ -9,6 +9,10 @@ pub(crate) struct Percentage(u8);
 impl Percentage {
     pub(crate) const FULL: Self = Self(100);
 
+    /// Where the user can set the limit for a low battery.
+    pub(crate) const LOW_LIMITS: [Self; 3] = [Self(10), Self(20), Self(30)];
+    pub(crate) const DEFAULT_LOW_LIMIT: Self = Self(20);
+
     /// Returns `None` above 100, which a device sends only in a report that
     /// means something else.
     pub(crate) fn new(value: u8) -> Option<Self> {
@@ -73,12 +77,13 @@ impl Charge {
             .find(|charge| charge.to_string() == text)
     }
 
-    pub(crate) fn level(self) -> Level {
+    /// A percentage of `low_limit` or less is the last level.
+    pub(crate) fn level(self, low_limit: Percentage) -> Level {
         match self {
             Self::Coarse(level) => level,
             Self::Exact(percent) | Self::Estimate(percent) => match percent.get() {
-                0..=20 => Level::Empty,
-                21..=40 => Level::Low,
+                _ if percent <= low_limit => Level::Empty,
+                0..=40 => Level::Low,
                 41..=65 => Level::Medium,
                 _ => Level::Full,
             },
@@ -126,7 +131,11 @@ impl Battery {
     /// Whether the battery is filling up right now. A full battery on a charger
     /// is not.
     pub(crate) fn is_filling(self) -> bool {
-        self.power == Some(Power::Charging) && self.charge.percentage() != Some(Percentage::FULL)
+        self.power == Some(Power::Charging) && !self.is_full()
+    }
+
+    pub(crate) fn is_full(self) -> bool {
+        self.power == Some(Power::Full) || self.charge.percentage() == Some(Percentage::FULL)
     }
 }
 
@@ -158,16 +167,19 @@ mod tests {
 
     #[test]
     fn percentages_map_to_the_documented_levels() {
-        for (range, level) in [
-            (0..=20, Level::Empty),
-            (21..=40, Level::Low),
-            (41..=65, Level::Medium),
-            (66..=100, Level::Full),
-        ] {
-            for percent in range.filter_map(Percentage::new) {
-                assert_eq!(Charge::Exact(percent).level(), level);
-                assert_eq!(Charge::Estimate(percent).level(), level);
+        for limit in Percentage::LOW_LIMITS {
+            for (range, level) in [
+                (0..=limit.get(), Level::Empty),
+                (limit.get() + 1..=40, Level::Low),
+                (41..=65, Level::Medium),
+                (66..=100, Level::Full),
+            ] {
+                for percent in range.filter_map(Percentage::new) {
+                    assert_eq!(Charge::Exact(percent).level(limit), level);
+                    assert_eq!(Charge::Estimate(percent).level(limit), level);
+                }
             }
+            assert_eq!(Charge::Coarse(Level::Low).level(limit), Level::Low);
         }
     }
 

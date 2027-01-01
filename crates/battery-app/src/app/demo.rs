@@ -79,7 +79,11 @@ fn many_units(key: &str, charge: u8) -> Vec<Unit> {
     ];
     match key {
         "inzone-h9-ii" => vec![unit(Wireless, exact(charge), Power::Charging)],
-        "viper-v3-pro" => vec![unit(Wireless, None, Power::NotCharging)],
+        "viper-v3-pro" => vec![Unit {
+            player: None,
+            connection: Wireless,
+            status: Status::Off,
+        }],
         "cloud-iii-wireless" => vec![unit(Wireless, exact(62), Power::CableConnected)],
         "xinput" => xbox::units(slots, &[]),
         "dualsense" => vec![

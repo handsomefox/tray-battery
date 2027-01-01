@@ -4,7 +4,7 @@
 //! When a row has a power mark, every row leaves space for one at the left.
 
 use super::{BOLT, Color, Image, Rect, Shape, Theme, to_float};
-use crate::battery::{Battery, Charge, Level, Power};
+use crate::battery::{Battery, Charge, Level, Percentage, Power};
 
 /// A 16-pixel icon still shows five rows apart from each other.
 pub(crate) const MAX_ROWS: usize = 5;
@@ -57,9 +57,11 @@ impl Frame {
 }
 
 /// Draws the meter. A row without a battery keeps its place, so that the other
-/// rows do not move. Returns `None` if there is nothing to show in any row.
+/// rows do not move. A battery at `low_limit` or less is red. Returns `None` if
+/// there is nothing to show in any row.
 pub(crate) fn draw(
     rows: &[Option<Battery>],
+    low_limit: Percentage,
     frame: Frame,
     side: usize,
     theme: Theme,
@@ -95,7 +97,7 @@ pub(crate) fn draw(
             ..space
         };
         let radius = space.height / 3.0;
-        let color = theme.level(battery.charge.level());
+        let color = theme.level(battery.charge.level(low_limit));
         shapes.push(Shape::rounded(charge, radius.min(layout.unit), color));
         if battery.is_filling()
             && let Some(part) = frame.highlight(charge)
@@ -111,9 +113,9 @@ pub(crate) fn draw(
 
 /// How full a battery is, from 0 to 1.
 fn share(charge: Charge) -> f32 {
-    match charge.percentage() {
-        Some(percent) => f32::from(percent.get()) / 100.0,
-        None => to_float(filled_levels(charge.level())) / to_float(LEVELS),
+    match charge {
+        Charge::Exact(percent) | Charge::Estimate(percent) => f32::from(percent.get()) / 100.0,
+        Charge::Coarse(level) => to_float(filled_levels(level)) / to_float(LEVELS),
     }
 }
 
@@ -221,7 +223,6 @@ pub(super) fn filled_levels(level: Level) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::battery::{Charge, Percentage};
 
     fn battery(percent: u8, power: Power) -> Battery {
         Battery {
@@ -231,7 +232,7 @@ mod tests {
     }
 
     fn dark(rows: &[Option<Battery>], frame: Frame) -> Option<Image> {
-        draw(rows, frame, 16, Theme::Dark)
+        draw(rows, Percentage::DEFAULT_LOW_LIMIT, frame, 16, Theme::Dark)
     }
 
     /// The color of a pixel, as red, green, blue, and alpha.
@@ -271,6 +272,17 @@ mod tests {
         assert_eq!([3, 12].map(|y| pixel(&image, 0, y)), [INK, FAINT]);
         assert_eq!(dark(&[None, None], Frame::default()), None);
         assert_eq!(dark(&[], Frame::default()), None);
+    }
+
+    #[test]
+    fn the_user_decides_when_a_battery_is_red() {
+        let colors = Percentage::LOW_LIMITS.map(|limit| {
+            let rows = [Some(battery(18, Power::OnBattery))];
+            let image = draw(&rows, limit, Frame::default(), 16, Theme::Dark).unwrap();
+            pixel(&image, 1, 8)
+        });
+        assert_ne!(colors[0], RED);
+        assert_eq!(colors[1..], [RED, RED]);
     }
 
     #[test]

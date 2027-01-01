@@ -51,6 +51,9 @@ mod reply {
     pub(super) const PERCENT: usize = 15;
 }
 
+/// The receiver sends this in place of the percentage while the headset is off.
+const NO_HEADSET: u8 = 0xff;
+
 struct Inzone;
 
 impl Driver for Inzone {
@@ -67,31 +70,34 @@ impl Driver for Inzone {
     }
 
     fn read(&self, _: Connection, handle: &mut dyn Handle, _: &AtomicBool) -> Status {
-        query(handle).into()
+        query(handle).unwrap_or(Status::Unavailable)
     }
 }
 
-fn query(handle: &mut dyn Handle) -> Option<Battery> {
+fn query(handle: &mut dyn Handle) -> Option<Status> {
     let mut request = [0; REPORT_SIZE];
     request[..REQUEST.len()].copy_from_slice(&REQUEST);
     handle.write(&request).ok()?;
     wait_for(handle, REPLY_TIMEOUT, parse)
 }
 
-fn parse(report: &[u8]) -> Option<Battery> {
+fn parse(report: &[u8]) -> Option<Status> {
     let report: &[u8; REPORT_SIZE] = report.try_into().ok()?;
     if report[reply::COMMAND] != AUDIO_STATUS {
         return None;
+    }
+    if report[reply::PERCENT] == NO_HEADSET {
+        return Some(Status::Off);
     }
     let power = match report[reply::CHARGING] {
         0 => Power::NotCharging,
         1 => Power::Charging,
         _ => return None,
     };
-    Some(Battery {
+    Some(Status::Battery(Battery {
         charge: Charge::Exact(Percentage::new(report[reply::PERCENT])?),
         power: Some(power),
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -105,6 +111,10 @@ mod tests {
         report[14] = charging;
         report[15] = percent;
         report
+    }
+
+    fn text(status: Option<Status>) -> String {
+        status.and_then(Status::battery).unwrap().to_string()
     }
 
     #[test]
@@ -123,15 +133,13 @@ mod tests {
             input.extend([vec![0; REPORT_SIZE], status(1, 86)]);
             Ok(())
         });
-        assert_eq!(query(&mut &headset).unwrap().to_string(), "86% · Charging");
+        assert_eq!(text(query(&mut &headset)), "86% · Charging");
     }
 
     #[test]
     fn rejects_reports_that_mean_something_else() {
-        assert_eq!(
-            parse(&status(0, 40)).unwrap().to_string(),
-            "40% · Not charging"
-        );
+        assert_eq!(text(parse(&status(0, 40))), "40% · Not charging");
+        assert_eq!(parse(&status(0, 0xff)), Some(Status::Off));
         assert_eq!(parse(&status(2, 40)), None);
         assert_eq!(parse(&status(0, 101)), None);
         assert_eq!(parse(&status(0, 40)[..63]), None);

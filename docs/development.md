@@ -32,12 +32,13 @@ The value `1` simulates a usual set of devices, and `2` simulates several contro
 
 1. With the value `1`, check that the icon shows a charging battery above a red one, and that a low battery alert for the mouse appears. Click the alert and check that the panel opens with the mouse at the top.
 2. Leave the panel open and check that the charge of the headset goes up.
-3. Close the panel with Esc, with a click elsewhere, and with a second click on the icon.
-4. Click the mouse in the panel, choose **Show only in the panel**, and check that the icon has one battery left.
-5. Click the gear, open **Devices** and then a device with the arrow keys and Enter, and go back with Esc. Check that the focus returns to the line that you opened, and that the panel keeps its size.
-6. Switch Windows between light and dark mode, and to another display scale. Check the icon, every page of the panel, and the menu in each. Scroll the **Devices** page with the wheel and with the arrow keys.
-7. Exit, and start the app with the value `2`. Check that the panel lists three **Sony DualSense** controllers. Put all five models on the icon. Then click the gear, open **Devices** and **Sony DualShock 4**, and check that **Show on the tray icon** is unavailable.
-8. Exit, and run `Remove-Item Env:TRAY_BATTERY_DEMO`.
+3. Click the gear, then **Notifications**. Switch on **Fully charged** and check that a notification appears when the headset reaches 100%. Choose **10% or less** and check that the mouse is orange on the icon.
+4. Close the panel with Esc, with a click elsewhere, and with a second click on the icon.
+5. Click the mouse in the panel, choose **Show only in the panel**, and check that the icon has one battery left.
+6. Click the gear, open **Devices** and then a device with the arrow keys and Enter, and go back with Esc. Check that the focus returns to the line that you opened, and that the panel keeps its size.
+7. Switch Windows between light and dark mode, and to another display scale. Check the icon, every page of the panel, and the menu in each. Scroll the **Devices** page with the wheel and with the arrow keys.
+8. Exit, and start the app with the value `2`. Check that the panel lists three **Sony DualSense** controllers, and that the mouse reads **Off or asleep**. Put all five models on the icon. Then click the gear, open **Devices** and **Sony DualShock 4**, and check that **Show on the tray icon** is unavailable.
+9. Exit, and run `Remove-Item Env:TRAY_BATTERY_DEMO`.
 
 Then start the app without the variable. Check that a second launch adds no second icon, and that a remembered device reads **Not connected** while it is unplugged. To see the welcome notification, exit the app and move `%LOCALAPPDATA%\tray-battery\devices.txt` to another folder first.
 

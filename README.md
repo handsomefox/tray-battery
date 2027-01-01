@@ -35,7 +35,7 @@ Tray Battery runs without administrator rights or vendor software. It connects t
 
 ## Check a battery
 
-Connect a device, and Tray Battery finds it within seconds. Click the tray icon to open the panel, which shows every device. A `~` in front of the charge marks an estimate. A lightning bolt and a green bar mean that the device is charging. A red bar means 20% or less.
+Connect a device, and Tray Battery finds it within seconds. Click the tray icon to open the panel, which shows every device. A `~` in front of the charge marks an estimate. A lightning bolt and a green bar mean that the device is charging. A red bar means that the battery is low, which is 20% or less unless you [change it](#see-when-to-charge).
 
 While the panel is open, the readings update every few seconds. To close it, click anywhere else or press Esc.
 
@@ -51,9 +51,13 @@ While the panel is closed, Tray Battery checks every 30 seconds, and a second af
 
 Use a device for a few percent of its battery, and Tray Battery starts to show the time left, such as **~8h left**. While the device charges, it shows the time until the battery is full, such as **Full in 40m**. The estimate counts hours of use, so the time that a device is switched off doesn't change it. [Some devices have no estimate](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#time-estimates).
 
-When a battery drops to 20%, Windows shows one notification. Click it to open the panel. The next one comes only after you charge the device.
+To hide the estimates, click the gear in the panel and switch off **Battery estimates**.
 
-To turn either one off, click the gear in the panel and switch off **Battery estimates** or **Low battery alerts**.
+When a battery drops to 20%, Windows shows one notification. Click it to open the panel. The next one comes only after you charge the device. To change this, click the gear, then **Notifications**:
+
+- **Low battery** turns this notification on or off.
+- **Fully charged** adds a notification when a charging device is full. It starts off.
+- **Low battery level** sets the limit to 10%, 20%, or 30%. It applies to the notification and to the red color.
 
 To make the estimates, Tray Battery measures how fast each model drains and charges. It saves those totals and the last reading in `%LOCALAPPDATA%\tray-battery\history.txt`, without the times when you used the device. **Forget this device** deletes them for that model.
 
@@ -81,7 +85,7 @@ First, check the [status message](https://github.com/handsomefox/tray-battery/bl
 - If a standard DualSense shows **Basic mode, no battery data**, you can also click the gear and switch on **Enhanced DualSense reports**. Read the warning before you accept it. Some games may stop recognizing the controller. If that happens, turn the setting off and reconnect the controller.
 - For an Xbox controller, check that Windows recognizes it as a game controller.
 
-If a headset or mouse still shows **Not responding**, close its vendor software and try again.
+If a headset or mouse that is switched on still shows **Off or asleep** or **Not responding**, close its vendor software and try again.
 
 ## Start Tray Battery when you sign in
 

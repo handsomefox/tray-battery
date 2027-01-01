@@ -9,14 +9,20 @@ Tray Battery recognizes devices by these vendor and product IDs, which are hexad
 | Sony DualSense Edge | `054C` | `0DF2` | The same reports as the DualSense |
 | Sony DualShock 4 | `054C` | `05C4`, `09CC` | USB input reports and enhanced Bluetooth input reports |
 | Razer Viper V3 Pro | `1532` | `00C0` cable, `00C1` receiver | Feature reports, with a charge from 0 to 255 |
-| HyperX Cloud III Wireless | `03F0` | `05B7` | Interface 3 of the receiver, with a percentage and a cable flag |
+| HyperX Cloud III Wireless | `03F0` | `05B7`, `0C9D`, `0FCC` | 62-byte reports of the receiver, with a percentage and a cable flag |
 | Xbox Controller | `045E` | `0B13`, `0B20`, `0B22` | XInput, and the Windows battery property for these Bluetooth Low Energy products |
 
 ## Headsets and mouse
 
 The INZONE and Viper tests include readings from local PowerShell probes. The INZONE audio status request follows [zoneout](https://github.com/marcinjakubowski/zoneout). The Viper feature reports follow [viper-tray](https://github.com/damianyoko/viper-tray) and [OpenRazer](https://github.com/openrazer/openrazer).
 
-The Cloud III queries follow the [Linux driver](https://github.com/yaroslavtarasov2019/hx-cloud3-wireless-linux-driver) and [HyperXWM](https://github.com/Medprj/HyperXWM).
+The Cloud III queries follow the [Linux driver](https://github.com/yaroslavtarasov2019/hx-cloud3-wireless-linux-driver) and [HyperXWM](https://github.com/Medprj/HyperXWM). On the receiver `05B7`, interface 3 takes them. [Wireless Device Battery Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) lists the receivers `0C9D` and `0FCC`, and its author tested `0C9D`. Nobody has tried either one with Tray Battery.
+
+Each receiver has its own way to say that it can't reach the device:
+
+- The Viper receiver answers with the status `04`, or keeps answering with a charge of zero.
+- The Cloud III receiver answers the connection query with zero.
+- The INZONE receiver sends `FF` as the percentage. [HeadsetControl](https://github.com/Sapd/HeadsetControl) documents this for the battery event, and Tray Battery expects the same in the audio status.
 
 ## Controllers
 

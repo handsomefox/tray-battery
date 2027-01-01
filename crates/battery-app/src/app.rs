@@ -42,7 +42,7 @@ use crate::drivers::{self, Device};
 use crate::history::History;
 use crate::labels::{self, Row, Tone};
 use crate::pages::{Action, Page, Switch, View};
-use crate::reading::{Reading, Unit};
+use crate::reading::{Progress, Reading};
 use crate::settings::Settings;
 
 /// Names the instance lock, the startup entry, and the settings folder.
@@ -164,16 +164,25 @@ struct State {
     settings: Settings,
     history: History,
     readings: Readings,
+    /// The models that someone plugged in and that are not full yet.
+    filling: Vec<&'static Device>,
     frame: Frame,
     is_menu_open: bool,
 }
 
-/// A notification about a low battery.
+/// A notification about a battery.
 #[derive(Debug, PartialEq, Eq)]
 struct Alert {
     device: &'static Device,
+    event: BatteryEvent,
     title: String,
     text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BatteryEvent {
+    Low,
+    Full,
 }
 
 impl State {
@@ -182,6 +191,7 @@ impl State {
             settings,
             history,
             readings: Readings::new(),
+            filling: Vec::new(),
             frame: Frame::default(),
             is_menu_open: false,
         }
@@ -214,26 +224,69 @@ impl State {
         is_changed
     }
 
-    /// Returns an alert for each battery that got low since it was charged.
+    /// Returns an alert for each battery that got low since it was charged, and
+    /// for each model that got full since someone plugged it in.
     fn new_alerts(&mut self) -> Vec<Alert> {
         let shown: Vec<_> = self.settings.shown().collect();
-        let mut alerts = Vec::new();
-        for device in shown {
-            let reading = self.reading(device);
-            if let Some(position) = reading.units().iter().position(Unit::is_low) {
-                if self.settings.set_low(device, true) && self.settings.alerts {
-                    let row = self.rows(device).swap_remove(position);
-                    alerts.push(Alert {
-                        device,
-                        title: format!("{} is low", row.name),
-                        text: row.brief,
-                    });
-                }
-            } else if reading.is_recharged() {
+        shown
+            .into_iter()
+            .flat_map(|device| [self.low_alert(device), self.full_alert(device)])
+            .flatten()
+            .collect()
+    }
+
+    fn low_alert(&mut self, device: &'static Device) -> Option<Alert> {
+        let limit = self.settings.low_limit();
+        let reading = self.reading(device);
+        let Some(position) = reading.units().iter().position(|unit| unit.is_low(limit)) else {
+            if reading.is_recharged(limit) {
                 self.settings.set_low(device, false);
             }
+            return None;
+        };
+        let is_new = self.settings.set_low(device, true);
+        (is_new && self.settings.alerts.low).then(|| {
+            let row = self.rows(device).swap_remove(position);
+            Alert {
+                device,
+                event: BatteryEvent::Low,
+                title: format!("{} is low", row.name),
+                text: row.brief,
+            }
+        })
+    }
+
+    fn full_alert(&mut self, device: &'static Device) -> Option<Alert> {
+        let was_filling = self.filling.contains(&device);
+        match self.reading(device).progress()? {
+            Progress::AlmostFull => return None,
+            Progress::Filling if was_filling => return None,
+            Progress::Filling => {
+                self.filling.push(device);
+                return None;
+            }
+            Progress::Unplugged => {
+                self.filling.retain(|known| *known != device);
+                return None;
+            }
+            Progress::Full => self.filling.retain(|known| *known != device),
         }
-        alerts
+        (was_filling && self.settings.alerts.full).then(|| Alert {
+            device,
+            event: BatteryEvent::Full,
+            title: format!("{} is fully charged", device.name),
+            text: "You can unplug it.".to_owned(),
+        })
+    }
+
+    /// Lets the next scan make this alert again.
+    fn repeat(&mut self, alert: &Alert) {
+        match alert.event {
+            BatteryEvent::Low => {
+                self.settings.set_low(alert.device, false);
+            }
+            BatteryEvent::Full => self.filling.push(alert.device),
+        }
     }
 
     fn rows(&self, device: &Device) -> Vec<Row> {
@@ -243,7 +296,13 @@ impl State {
         } else {
             None
         };
-        labels::rows(device, reading, time_left, self.history.last(device))
+        labels::rows(
+            device,
+            reading,
+            time_left,
+            self.history.last(device),
+            self.settings.low_limit(),
+        )
     }
 
     /// The rows of the panel. Devices that it already shows keep their places.
@@ -314,12 +373,13 @@ impl App {
         drop(state);
         self.refresh();
         for alert in alerts {
-            if self.icon.notify(&alert.title, &alert.text, true) {
+            if self
+                .icon
+                .notify(&alert.title, &alert.text, alert.event == BatteryEvent::Low)
+            {
                 self.notification.set(Notification::Battery);
             } else {
-                // The next scan tries again.
-                let mut state = self.state.borrow_mut();
-                state.settings.set_low(alert.device, false);
+                self.state.borrow_mut().repeat(&alert);
             }
         }
         // If these fail, the app still has everything in memory. The user did
@@ -358,6 +418,7 @@ impl App {
         match view {
             View::Readings => Page::readings(state.panel_rows(shown)),
             View::Settings => Page::settings(&state.settings, autostart::is_on()),
+            View::Notifications => Page::notifications(&state.settings),
             View::About => Page::about(&self.updates.state()),
             View::Devices => Page::devices(&state.settings),
             View::Device(device) => Page::device(
@@ -393,7 +454,8 @@ impl App {
         let state = self.state.borrow();
         let side = tray_icon::side();
         let theme = appearance::theme();
-        let picture = meter::draw(&state.meter_rows(), state.frame, side, theme);
+        let low_limit = state.settings.low_limit();
+        let picture = meter::draw(&state.meter_rows(), low_limit, state.frame, side, theme);
         // The tooltip would cover the menu and the panel.
         let tooltip = if state.is_menu_open || self.panel().is_some() {
             String::new()
@@ -564,8 +626,14 @@ impl App {
             Action::Toggle(Switch::Estimates) => {
                 self.change_settings(|settings| settings.estimates = !settings.estimates);
             }
-            Action::Toggle(Switch::Alerts) => {
-                self.change_settings(|settings| settings.alerts = !settings.alerts);
+            Action::Toggle(Switch::LowAlerts) => {
+                self.change_settings(|settings| settings.alerts.low = !settings.alerts.low);
+            }
+            Action::Toggle(Switch::FullAlerts) => {
+                self.change_settings(|settings| settings.alerts.full = !settings.alerts.full);
+            }
+            Action::SetLowLimit(limit) => {
+                self.change_settings(|settings| settings.set_low_limit(limit));
             }
             Action::Toggle(Switch::EnhancedReports) => self.toggle_enhanced_reports(),
             Action::SetVisibility(device, visibility) => {
@@ -752,6 +820,7 @@ mod tests {
             alerts(20, Power::NotCharging),
             [Alert {
                 device: device("viper-v3-pro"),
+                event: BatteryEvent::Low,
                 title: "Razer Viper V3 Pro is low".into(),
                 text: "20% · ~20h left".into(),
             }]
@@ -760,6 +829,57 @@ mod tests {
         assert_eq!(alerts(19, Power::NotCharging), []);
         assert_eq!(alerts(19, Power::Charging), []);
         assert_eq!(alerts(19, Power::NotCharging).len(), 1);
+    }
+
+    #[test]
+    fn a_full_battery_gets_one_alert_for_each_charge() {
+        let settings = Settings::parse("viper-v3-pro\nalerts:full");
+        let mut state = State::new(settings, History::default());
+        let mut alerts = |percent, power| {
+            state.update(mouse(percent, power));
+            state.new_alerts()
+        };
+        // Nobody saw it charge.
+        assert_eq!(alerts(100, Power::Charging), []);
+        assert_eq!(alerts(60, Power::Charging), []);
+        assert_eq!(alerts(99, Power::Charging), []);
+        assert_eq!(
+            alerts(100, Power::Charging),
+            [Alert {
+                device: device("viper-v3-pro"),
+                event: BatteryEvent::Full,
+                title: "Razer Viper V3 Pro is fully charged".into(),
+                text: "You can unplug it.".into(),
+            }]
+        );
+        assert_eq!(alerts(99, Power::Charging), []);
+        assert_eq!(alerts(100, Power::Charging), []);
+        // It came off the charger before it was full.
+        assert_eq!(alerts(80, Power::Charging), []);
+        assert_eq!(alerts(90, Power::NotCharging), []);
+        assert_eq!(alerts(100, Power::NotCharging), []);
+    }
+
+    #[test]
+    fn a_failed_alert_comes_again() {
+        let settings = Settings::parse("viper-v3-pro\nalerts:full");
+        let mut state = State::new(settings, History::default());
+        for readings in [[60, 100], [60, 10]] {
+            let [before, after] = readings;
+            state.update(mouse(before, Power::Charging));
+            assert_eq!(state.new_alerts(), []);
+            let power = if after == 100 {
+                Power::Charging
+            } else {
+                Power::NotCharging
+            };
+            state.update(mouse(after, power));
+            let alerts = state.new_alerts();
+            assert_eq!(alerts.len(), 1);
+            state.repeat(&alerts[0]);
+            assert_eq!(state.new_alerts(), alerts);
+            assert_eq!(state.new_alerts(), []);
+        }
     }
 
     #[test]
