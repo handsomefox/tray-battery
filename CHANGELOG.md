@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+- Connect a device, and it appears in the menu without any setup. Headsets and mice start on the icon, and controllers start in the tooltip. Your existing choices stay as they are.
+- Open a device in the menu to choose where it appears. This replaces the **Devices** submenu. Choose **Forget this device** to remove one that you no longer use.
+- The menu shows a battery symbol next to each reading, and it follows the Windows light and dark modes. The icon follows the taskbar.
+- The icon marks a charging device with a lightning bolt. A plus sign now means only that a cable is connected.
+- Messages use the current Windows dialog style, with buttons that say what they do.
+- **Start with Windows** is under **Settings**. If Windows starts another copy, or if you turned the app off in the list of startup apps, choosing the setting explains what to do.
+- The menu, the icon, and the dialogs are sharp on displays that are scaled above 100%. Earlier versions told Windows that they support this, but Windows didn't read it.
+
 ## 0.6.0
 
 - The tooltip skips undetected devices. The menu still lists every model you monitor.
