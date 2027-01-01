@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+
+- The menu and the tooltip show how long a battery lasts, such as **est. 8h left**. While a device charges, it is the time until the battery is full. The estimate appears after you use or charge the device for a few percent. To hide it, clear **Settings** → **Battery estimates**.
+- Windows shows a notification when a battery drops to 20%. It appears once, until you charge the device. To stop these, clear **Settings** → **Low battery alerts**.
+
 ## 0.7.1
 
 - Connect or disconnect a cable or a receiver, and the reading changes within seconds instead of at the next 30-second check.
