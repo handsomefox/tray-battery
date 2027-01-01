@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- A Razer Viper V3 Pro on its cable appears once. Its receiver no longer shows up as a second mouse that is **Not responding**. The mouse also gets its **Full in** estimate back while it charges on the cable.
+
 ## 1.0.0
 
 - Click the tray icon to open the new panel. It shows every device with a large battery level, a bar, and the time left. The readings update while it is open, and a device with a low battery is at the top. The panel follows the light and dark mode of the taskbar.
