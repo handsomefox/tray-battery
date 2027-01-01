@@ -58,7 +58,27 @@ pub(crate) fn scan(
     if let Some(connection) = unsupported.filter(|_| found.units.is_empty()) {
         found.add(None, connection, || Status::Unavailable);
     }
-    found.units.into_iter().map(|(_, unit)| unit).collect()
+    let mut units = found.units.into_iter().map(|(_, unit)| unit).collect();
+    remove_idle_receivers(&mut units);
+    units
+}
+
+/// A device on its cable stops answering through its receiver, which stays
+/// listed. Windows gives the two separate containers, so nothing says that they
+/// belong together. Removes one silent receiver for each device on a cable. Any
+/// other receiver belongs to another device.
+fn remove_idle_receivers(units: &mut Vec<Unit>) {
+    let mut cables = units
+        .iter()
+        .filter(|unit| unit.connection == Connection::Usb)
+        .count();
+    units.retain(|unit| {
+        let idle = cables > 0
+            && unit.connection == Connection::Wireless
+            && unit.status == Status::Unavailable;
+        cables -= usize::from(idle);
+        !idle
+    });
 }
 
 #[derive(Default)]
@@ -211,6 +231,26 @@ mod tests {
         assert_eq!(
             run(VIPER, &[receiver(), broken_cable]),
             ["Wireless 100% · Not charging"]
+        );
+    }
+
+    #[test]
+    fn a_silent_receiver_belongs_to_the_mouse_on_the_cable() {
+        let cable = || mouse(VIPER_CABLE, 255).in_container(1);
+        let silent = |container| mouse(VIPER_RECEIVER, 0).in_container(container);
+        assert_eq!(
+            run(VIPER, &[silent(2), cable()]),
+            ["USB 100% · Not charging"]
+        );
+        // The second receiver has a mouse of its own.
+        assert_eq!(
+            run(VIPER, &[silent(2), cable(), silent(3)]),
+            ["USB 100% · Not charging", "Wireless Unavailable"]
+        );
+        let other = mouse(VIPER_RECEIVER, 128).in_container(2);
+        assert_eq!(
+            run(VIPER, &[other, cable()]),
+            ["USB 100% · Not charging", "Wireless 50% · Not charging"]
         );
     }
 

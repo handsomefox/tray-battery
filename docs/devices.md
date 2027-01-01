@@ -83,6 +83,8 @@ Turning the setting off stops future requests. Controllers already in enhanced m
 
 A sleeping mouse can report zero over the receiver. Tray Battery retries the request and hides a wireless zero. A wired zero is valid. A mouse connected by cable can report that it isn't charging.
 
+While the mouse is on its cable, the receiver stays plugged in and has no mouse to answer for. Tray Battery shows only the mouse on the cable. If you have two of these mice, and one is on its cable while the other sleeps, the sleeping one can be missing until its receiver answers.
+
 ## Status messages
 
 | Message | Meaning |
