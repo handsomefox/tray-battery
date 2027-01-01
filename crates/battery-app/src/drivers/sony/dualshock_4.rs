@@ -9,7 +9,6 @@ use crate::hid::HardwareId;
 pub(super) const DEVICE: Device = Device {
     key: "dualshock-4",
     name: "Sony DualShock 4",
-    short_name: "DS4",
     kind: Kind::Controller,
     source: Source::Hid(&DUALSHOCK),
 };

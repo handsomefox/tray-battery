@@ -12,7 +12,6 @@ use crate::reading::{Connection, Status};
 pub(super) const DEVICE: Device = Device {
     key: "inzone-h9-ii",
     name: "Sony INZONE H9 II",
-    short_name: "INZONE",
     kind: Kind::Headset,
     source: Source::Hid(&Inzone),
 };

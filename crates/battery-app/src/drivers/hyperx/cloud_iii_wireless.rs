@@ -12,7 +12,6 @@ use crate::reading::{Connection, Status};
 pub(super) const DEVICE: Device = Device {
     key: "cloud-iii-wireless",
     name: "HyperX Cloud III Wireless",
-    short_name: "Cloud III",
     kind: Kind::Headset,
     source: Source::Hid(&CloudIii),
 };

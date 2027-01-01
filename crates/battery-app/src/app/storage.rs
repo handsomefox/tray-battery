@@ -1,5 +1,5 @@
 //! The files in `%LOCALAPPDATA%\tray-battery`: `devices.txt` for the settings,
-//! and `history.txt` for how long the batteries last.
+//! and `history.txt` for how long the batteries last and their last readings.
 
 use std::fs;
 use std::io;
@@ -17,45 +17,55 @@ pub(super) struct Storage {
     folder: Option<PathBuf>,
 }
 
+/// What the app starts with.
+pub(super) struct Saved {
+    pub(super) storage: Storage,
+    pub(super) settings: Settings,
+    pub(super) history: History,
+    pub(super) is_first_launch: bool,
+}
+
 impl Storage {
-    /// Loads the files. If the settings fail to load, it tells the user and
-    /// starts with empty ones, and the next scan fills them. The app can learn
-    /// a lost history again.
-    pub(super) fn open() -> (Self, Settings, History) {
+    /// Loads the files. Without a settings file, this is the first launch. If
+    /// the settings fail to load, it tells the user and starts with empty ones,
+    /// and the next scan fills them. The app can learn a lost history again.
+    pub(super) fn open() -> Saved {
         // Simulated devices must not end up in the real file.
         #[cfg(debug_assertions)]
         if super::demo::is_on() {
-            return (
-                Self { folder: None },
-                Settings::default(),
-                super::demo::history(),
-            );
+            return Saved {
+                storage: Self { folder: None },
+                settings: super::demo::settings(),
+                history: super::demo::history(),
+                is_first_launch: false,
+            };
         }
         let storage = Self {
             folder: app_folders::app_data_dir(ID),
         };
         let settings = storage.load(SETTINGS).unwrap_or_else(|error| {
             dialog::error("Your settings could not be loaded", &error.to_string());
-            String::new()
+            Some(String::new())
         });
-        let history = storage.load(HISTORY).unwrap_or_default();
-        (
+        let history = storage.load(HISTORY).ok().flatten().unwrap_or_default();
+        Saved {
             storage,
-            Settings::parse(&settings),
-            History::parse(&history),
-        )
+            is_first_launch: settings.is_none(),
+            settings: Settings::parse(&settings.unwrap_or_default()),
+            history: History::parse(&history),
+        }
     }
 
-    /// Returns an empty text if there is no file yet.
-    fn load(&self, name: &str) -> io::Result<String> {
+    /// Returns `None` if there is no file yet.
+    fn load(&self, name: &str) -> io::Result<Option<String>> {
         let Some(folder) = &self.folder else {
             return Err(io::Error::other(
                 "Windows did not say where the local app data folder is.",
             ));
         };
         match fs::read(folder.join(name).with_extension("txt")) {
-            Ok(text) => Ok(String::from_utf8_lossy(&text).into_owned()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            Ok(text) => Ok(Some(String::from_utf8_lossy(&text).into_owned())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         }
     }

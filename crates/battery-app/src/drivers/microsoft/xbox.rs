@@ -11,8 +11,7 @@ use crate::reading::{Connection, Status, Unit};
 
 pub(super) const DEVICE: Device = Device {
     key: "xinput",
-    name: "Xbox / XInput",
-    short_name: "Xbox",
+    name: "Xbox Controller",
     kind: Kind::Controller,
     source: Source::Xbox,
 };

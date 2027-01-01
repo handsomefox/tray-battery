@@ -28,16 +28,20 @@ $env:TRAY_BATTERY_DEMO = '1'
 cargo run --locked -p battery-app
 ```
 
-1. Check that a low battery alert for the mouse appears.
-2. Open the menu and check that it lists three **Sony DualSense** controllers, and that the headset and the mouse show the time left.
-3. Switch the headset to **Tooltip only** and check that its row leaves the icon.
-4. Fill all five rows and check that **Icon and tooltip** is unavailable for other models.
-5. Switch Windows between light and dark mode. Check the icon and the menu in both.
-6. Choose **Exit**, and run `Remove-Item Env:TRAY_BATTERY_DEMO`.
+The value `1` simulates a usual set of devices, and `2` simulates several controllers of the same model.
 
-Then start the app without the variable. Check that a second launch adds no second icon, and that a remembered device reads **Not detected** while it is unplugged.
+1. With the value `1`, check that the icon shows a charging battery above a red one, and that a low battery alert for the mouse appears. Click the alert and check that the panel opens with the mouse at the top.
+2. Leave the panel open and check that the charge of the headset goes up.
+3. Close the panel with Esc, with a click elsewhere, and with a second click on the icon.
+4. Click the mouse in the panel, choose **Show only in the panel**, and check that the icon has one battery left.
+5. Click the gear, open **Devices** and then a device with the arrow keys and Enter, and go back with Esc. Check that the focus returns to the line that you opened, and that the panel keeps its size.
+6. Switch Windows between light and dark mode, and to another display scale. Check the icon, every page of the panel, and the menu in each. Scroll the **Devices** page with the wheel and with the arrow keys.
+7. Exit, and start the app with the value `2`. Check that the panel lists three **Sony DualSense** controllers. Put all five models on the icon. Then click the gear, open **Devices** and **Sony DualShock 4**, and check that **Show on the tray icon** is unavailable.
+8. Exit, and run `Remove-Item Env:TRAY_BATTERY_DEMO`.
 
-To test an update, set `APP_UPDATE_PRETEND_VERSION` to an older version, such as `0.5.0`, before you start a debug build. Choose **Check for updates** and then **Update and restart**. This replaces the debug executable with the latest release.
+Then start the app without the variable. Check that a second launch adds no second icon, and that a remembered device reads **Not connected** while it is unplugged. To see the welcome notification, exit the app and move `%LOCALAPPDATA%\tray-battery\devices.txt` to another folder first.
+
+To test an update, set `APP_UPDATE_PRETEND_VERSION` to an older version, such as `0.5.0`, before you start a debug build. Choose **Check for updates** and click **Update to version**. This replaces the debug executable with the latest release.
 
 ## Add a model
 
@@ -45,4 +49,4 @@ To test an update, set `APP_UPDATE_PRETEND_VERSION` to an older version, such as
 2. For a new vendor, add a module and put its list in `VENDORS` in `drivers.rs`.
 3. Add a row for the model to the tables in [devices.md](devices.md) and [protocols.md](protocols.md). A test fails until both have it.
 
-Nothing else needs a change. The menu, the settings, and the icon take their models from the lists.
+Nothing else needs a change. The panel, the menu, the settings, and the icon take their models from the lists.

@@ -11,7 +11,6 @@ const PRODUCT: u16 = 0x0ce6;
 pub(super) const DEVICE: Device = Device {
     key: "dualsense",
     name: "Sony DualSense",
-    short_name: "DualSense",
     kind: Kind::Controller,
     source: Source::Hid(&Controller {
         can_request_enhanced: true,

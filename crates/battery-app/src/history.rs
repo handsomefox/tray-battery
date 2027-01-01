@@ -1,15 +1,16 @@
 //! Learns how fast each battery drains and fills, to estimate the time left.
 //!
 //! Only time in which the app saw the device counts, so an estimate is hours of
-//! use. The app keeps two rates for each model, and no log of when a device was
-//! used. The file has a line for each model: its key, the seconds and the
-//! points of draining, and the seconds and the points of filling.
+//! use. The app keeps two rates and the last reading for each model, and no log
+//! of when a device was used. The file has a line for each model: its key, the
+//! seconds and the points of draining, the seconds and the points of filling,
+//! and the last reading.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use crate::battery::Percentage;
+use crate::battery::{Charge, Percentage};
 use crate::drivers::{Device, by_key};
 use crate::reading::{Reading, Trend};
 
@@ -26,6 +27,9 @@ const MIN_POINTS: u32 = 3;
 /// Above this many points, the older ones fade. That way, an estimate follows
 /// a battery that ages.
 const MAX_POINTS: u32 = 100;
+/// An estimate stays as it is until a new one is lower, or higher by more than
+/// one part in this many. Otherwise, it would go up and down with every step.
+const TOLERANCE: u32 = 4;
 
 /// The time that a number of percentage points took.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,8 +130,12 @@ impl Run {
 struct Record {
     drain: Rate,
     fill: Rate,
+    /// The newest reading, to show while the device is away.
+    last: Option<Charge>,
     /// Not saved. After a restart, a new run begins.
     run: Option<Run>,
+    /// The estimate for the run.
+    time_left: Option<TimeLeft>,
 }
 
 impl Record {
@@ -135,8 +143,15 @@ impl Record {
     fn observe(&mut self, percent: u8, trend: Option<Trend>, now: Instant) -> bool {
         let Some(trend) = trend else {
             self.run = None;
+            self.time_left = None;
             return false;
         };
+        let has_learned = self.learn(percent, trend, now);
+        self.estimate(percent, trend);
+        has_learned
+    }
+
+    fn learn(&mut self, percent: u8, trend: Trend, now: Instant) -> bool {
         let run = self
             .run
             .get_or_insert_with(|| Run::new(trend, percent, now));
@@ -150,15 +165,37 @@ impl Record {
         true
     }
 
+    fn estimate(&mut self, percent: u8, trend: Trend) {
+        let time = match trend {
+            Trend::Draining => self.drain.time_for(percent),
+            Trend::Filling => self.fill.time_for(Percentage::FULL.get() - percent),
+        };
+        let newest = time.map(|time| TimeLeft { trend, time });
+        let shown = self.time_left.filter(|shown| shown.trend == trend);
+        self.time_left = match (shown, newest) {
+            (Some(shown), Some(newest))
+                if newest.time > shown.time
+                    && newest.time <= shown.time + shown.time / TOLERANCE =>
+            {
+                Some(shown)
+            }
+            _ => newest,
+        };
+    }
+
     fn parse(line: &str) -> Option<(&'static str, Self)> {
         let words: Vec<&str> = line.split_whitespace().collect();
-        let [key, drain_time, drained, fill_time, filled] = words[..] else {
+        // Version 0.8 did not save the last reading.
+        let ([key, drain_time, drained, fill_time, filled]
+        | [key, drain_time, drained, fill_time, filled, _]) = words[..]
+        else {
             return None;
         };
         let record = Self {
             drain: Rate::parse(drain_time, drained)?,
             fill: Rate::parse(fill_time, filled)?,
-            run: None,
+            last: words.get(5).and_then(|word| Charge::parse(word)),
+            ..Self::default()
         };
         Some((by_key(key)?.key, record))
     }
@@ -166,21 +203,29 @@ impl Record {
 
 /// How long until the battery is empty, or full if it is charging.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TimeLeft(Duration);
+pub(crate) struct TimeLeft {
+    trend: Trend,
+    time: Duration,
+}
 
 impl fmt::Display for TimeLeft {
     /// Rounds to ten minutes, and to hours when there are many.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         const MANY_HOURS: u64 = 5;
-        let minutes = self.0.as_secs() / 60;
-        if minutes >= MANY_HOURS * 60 {
-            return write!(f, "est. {}h left", (minutes + 30) / 60);
-        }
-        let minutes = ((minutes + 5) / 10).max(1) * 10;
-        match (minutes / 60, minutes % 60) {
-            (0, minutes) => write!(f, "est. {minutes}m left"),
-            (hours, 0) => write!(f, "est. {hours}h left"),
-            (hours, minutes) => write!(f, "est. {hours}h {minutes}m left"),
+        let minutes = self.time.as_secs() / 60;
+        let minutes = if minutes >= MANY_HOURS * 60 {
+            (minutes + 30) / 60 * 60
+        } else {
+            ((minutes + 5) / 10).max(1) * 10
+        };
+        let time = match (minutes / 60, minutes % 60) {
+            (0, minutes) => format!("{minutes}m"),
+            (hours, 0) => format!("{hours}h"),
+            (hours, minutes) => format!("{hours}h {minutes}m"),
+        };
+        match self.trend {
+            Trend::Draining => write!(f, "~{time} left"),
+            Trend::Filling => write!(f, "Full in {time}"),
         }
     }
 }
@@ -199,14 +244,39 @@ impl History {
         let mut text = String::new();
         for (key, record) in &self.0 {
             text.extend([key, " ", &record.drain.to_string()]);
-            text.extend([" ", &record.fill.to_string(), "\n"]);
+            text.extend([" ", &record.fill.to_string()]);
+            if let Some(last) = record.last {
+                text.extend([" ", &last.to_string()]);
+            }
+            text.push('\n');
         }
         text
+    }
+
+    /// Keeps the reading for when the device is away. Returns whether there is
+    /// something new to save.
+    pub(crate) fn remember(&mut self, device: &Device, reading: &Reading) -> bool {
+        let Some(battery) = reading.lowest() else {
+            return false;
+        };
+        let last = &mut self.0.entry(device.key).or_default().last;
+        last.replace(battery.charge) != Some(battery.charge)
+    }
+
+    pub(crate) fn last(&self, device: &Device) -> Option<Charge> {
+        self.0.get(device.key)?.last
     }
 
     /// Learns from a scan. Returns whether there is something new to save.
     pub(crate) fn observe(&mut self, device: &Device, reading: &Reading, now: Instant) -> bool {
         let Some((percent, trend)) = only_battery(reading) else {
+            // Later, the only unit can be another one than before.
+            if reading.units().len() > 1
+                && let Some(record) = self.0.get_mut(device.key)
+            {
+                record.run = None;
+                record.time_left = None;
+            }
             return false;
         };
         self.0
@@ -219,15 +289,11 @@ impl History {
         self.0.remove(device.key);
     }
 
-    /// Returns `None` until the app has measured enough.
+    /// The estimate from the last call to [`observe`](Self::observe), or `None`
+    /// until the app has measured enough.
     pub(crate) fn time_left(&self, device: &Device, reading: &Reading) -> Option<TimeLeft> {
-        let (percent, trend) = only_battery(reading)?;
-        let record = self.0.get(device.key)?;
-        let time = match trend? {
-            Trend::Draining => record.drain.time_for(percent),
-            Trend::Filling => record.fill.time_for(Percentage::FULL.get() - percent),
-        };
-        time.map(TimeLeft)
+        only_battery(reading)?;
+        self.0.get(device.key)?.time_left
     }
 }
 
@@ -322,14 +388,14 @@ mod tests {
         assert!(headset.scan(86, Power::NotCharging));
         assert!(!headset.scan(86, Power::NotCharging));
         // 86 points at 24 minutes each.
-        assert_eq!(headset.time_left().unwrap(), "est. 34h left");
+        assert_eq!(headset.time_left().unwrap(), "~34h left");
     }
 
     #[test]
     fn charging_has_a_speed_of_its_own() {
         let mut headset = Headset::new();
         headset.go(50..=60, 2 * MINUTE, Power::Charging);
-        assert_eq!(headset.time_left().unwrap(), "est. 1h 20m left");
+        assert_eq!(headset.time_left().unwrap(), "Full in 1h 20m");
         headset.scan(60, Power::NotCharging);
         assert_eq!(headset.time_left(), None);
         headset.scan(100, Power::Full);
@@ -362,6 +428,23 @@ mod tests {
         assert_eq!(headset.drain(), before);
         // A jump between two scans is not use either.
         headset.scan(30, Power::NotCharging);
+        assert_eq!(headset.drain(), before);
+    }
+
+    #[test]
+    fn the_only_unit_can_be_another_one_than_before() {
+        let mut headset = Headset::new();
+        headset.go([80, 79, 78], 20 * MINUTE, Power::NotCharging);
+        let before = headset.drain();
+        let both = [78, 75].map(|percent| {
+            let charge = Charge::Exact(Percentage::new(percent).unwrap());
+            unit(charge, Power::NotCharging)
+        });
+        let now = headset.now + SCAN;
+        let reading = Reading::Scanned(both.to_vec());
+        headset.history.observe(device(), &reading, now);
+        headset.now = now;
+        headset.scan(75, Power::NotCharging);
         assert_eq!(headset.drain(), before);
     }
 
@@ -408,16 +491,46 @@ mod tests {
     }
 
     #[test]
+    fn an_estimate_does_not_go_up_and_down() {
+        let mut headset = Headset::new();
+        headset.go([90, 89, 88, 87], 20 * MINUTE, Power::NotCharging);
+        headset.scan(86, Power::NotCharging);
+        assert_eq!(headset.time_left().unwrap(), "~29h left");
+        // A little slower than before would be 30 hours.
+        headset.go([86], 30 * MINUTE, Power::NotCharging);
+        headset.scan(85, Power::NotCharging);
+        assert_eq!(headset.time_left().unwrap(), "~29h left");
+        // Much slower means that the first estimate was wrong.
+        headset.go([85, 84, 83], 60 * MINUTE, Power::NotCharging);
+        headset.scan(82, Power::NotCharging);
+        assert_eq!(headset.time_left().unwrap(), "~53h left");
+    }
+
+    #[test]
+    fn the_last_reading_stays_while_the_device_is_away() {
+        let mut history = History::default();
+        let charge = |percent| Charge::Exact(Percentage::new(percent).unwrap());
+        assert!(history.remember(device(), &reading(40, Power::NotCharging)));
+        assert!(!history.remember(device(), &reading(40, Power::NotCharging)));
+        assert!(!history.remember(device(), &Reading::Scanned(Vec::new())));
+        assert_eq!(history.last(device()), Some(charge(40)));
+        let loaded = History::parse(&history.to_text());
+        assert_eq!(loaded.last(device()), Some(charge(40)));
+    }
+
+    #[test]
     fn the_file_reads_back_and_bad_lines_are_skipped() {
-        let good = "inzone-h9-ii 72000 50 0 0\n";
+        let old = "inzone-h9-ii 72000 50 0 0\n";
         let mut history = History::parse(&format!(
             "future-mouse 1 2 3 4\nviper-v3-pro 1 2\nviper-v3-pro 1 101 3 4\n\
-             viper-v3-pro 99999999999 2 3 4\n{good}"
+             viper-v3-pro 99999999999 2 3 4\n{old}"
         ));
-        assert_eq!(history.to_text(), good);
+        assert_eq!(history.to_text(), old);
         // The first scan after a restart can already show an estimate.
-        let time = history.time_left(device(), &reading(50, Power::NotCharging));
-        assert_eq!(time, Some(TimeLeft(20 * HOUR)));
+        let reading = reading(50, Power::NotCharging);
+        history.observe(device(), &reading, Instant::now());
+        let time = history.time_left(device(), &reading).unwrap();
+        assert_eq!(time.to_string(), "~20h left");
         history.forget(device());
         assert_eq!(history.to_text(), "");
     }
@@ -425,14 +538,19 @@ mod tests {
     #[test]
     fn times_are_rounded() {
         for (minutes, text) in [
-            (0, "est. 10m left"),
-            (35, "est. 40m left"),
-            (58, "est. 1h left"),
-            (100, "est. 1h 40m left"),
-            (5 * 60 + 31, "est. 6h left"),
-            (41 * 60, "est. 41h left"),
+            (0, "10m"),
+            (35, "40m"),
+            (58, "1h"),
+            (100, "1h 40m"),
+            (5 * 60 + 31, "6h"),
+            (41 * 60, "41h"),
         ] {
-            assert_eq!(TimeLeft(minutes * MINUTE).to_string(), text);
+            let text_for = |trend| {
+                let time = minutes * MINUTE;
+                TimeLeft { trend, time }.to_string()
+            };
+            assert_eq!(text_for(Trend::Draining), format!("~{text} left"));
+            assert_eq!(text_for(Trend::Filling), format!("Full in {text}"));
         }
     }
 }

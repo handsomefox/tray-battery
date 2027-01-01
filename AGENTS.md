@@ -14,12 +14,17 @@ Keep this a small native Windows tray app in one crate. Before you add a layer, 
 - Only `platform/` and `app/` call Windows. Keep everything else free of it, so that its tests run on Linux.
 - Keep HID and XInput work off the thread that owns the window. Never keep `App`'s state borrowed while a menu or a dialog is open, because both run a message loop that can call back into `App`.
 - Limit HID requests to matching interfaces. Read the PlayStation address report over USB to match a controller across transports. Never store or log controller addresses. HyperX support is limited to battery monitoring.
-- Keep Bluetooth scans passive by default. Request enhanced reports only from a standard DualSense that is not **Off**, and only after the user opts in under **Settings**.
-- Remember a device when a scan first finds it. Headsets and mice start on the icon, and controllers start in the tooltip. Off stops polling. The tooltip skips undetected devices, and the menu keeps them.
+- Keep Bluetooth scans passive by default. Request enhanced reports only from a standard DualSense that is not **Off**, and only after the user opts in on the settings page.
+- Remember a device when a scan first finds it. Headsets and mice start on the icon, and controllers start only in the panel and the tooltip. Off stops polling. The tooltip skips undetected devices, and the panel keeps them with their last reading in gray.
 - List each connected unit separately. Append ` (#1)`, ` (#2)` and so on only when a model has several. Use Windows player slots for Xbox when available, and scan order otherwise.
-- Estimates come from two rates per model in `history.txt`, one for draining and one for filling. Measure only steps that the app watched from start to end, so that hours switched off never count. Do not store when a device was used. Skip XInput levels and models with several connected units.
+- Estimates come from two rates per model in `history.txt`, one for draining and one for filling. Measure only steps that the app watched from start to end, so that hours switched off never count. The same file keeps the last reading. Do not store when a device was used. Skip XInput levels and models with several connected units.
 - Show one low battery alert per discharge. `devices.txt` remembers it in a `low:` line, so a restart does not repeat it.
-- The meter has one row per model on the icon, at most five, with the model's lowest reading. Its colors go from green through yellow and orange to red. Animate only confirmed charging below full, and keep the bolt when Windows animations are off. A cable alone does not prove charging.
+- The meter has one battery or bar per model on the icon, at most five, with the model's lowest reading. Its colors go from green through yellow and orange to red. Animate only confirmed charging below full, and keep the bolt when Windows animations are off. A cable alone does not prove charging.
+- A left click opens the panel. Everything that the user can set belongs on a page of it, and the right-click menu holds only commands. The panel takes its measurements and neutral colors from the Windows 11 quick settings. Red means low, green means charging, and switches use the accent color of Windows. Rows keep their order while the panel is open.
+- `pages.rs` says what each page contains, `drawing/panel.rs` lists what to draw, and `app/panel.rs` owns the window. Do not make that window layered: Windows then drops its shadow. The panel has one size for all pages, and a page that is too long scrolls. Do not resize the window while it is open, and keep a new one cloaked until `DwmFlush` returns. Windows shows a new or a grown window white until its first paint is on the screen.
+- Show results where the user clicked, as the line for updates does. Open a dialog only to ask before something risky or to report an error that has no line of its own. A dialog belongs to the open panel, so never close the panel while it is blocked.
+- Use full product names with the maker, such as Razer Viper V3 Pro, in the panel, the menu, the tooltip, and the alerts.
+- A click on a notification does not say which one it was on, so never have two with different actions at the same time.
 - `app.manifest` asks for version 6 of the common controls, unlike the other apps, because the dialogs need `TaskDialogIndirect`. In `app.rc`, the manifest's type must be the number 24. With the name `RT_MANIFEST`, the build succeeds and Windows ignores the manifest.
 
 ## Protocol research
@@ -40,7 +45,7 @@ Keep enhanced Bluetooth reports off by default. Explain the compatibility risk b
 
 Use the windows-vm skill for Windows checks. Host hardware access requires specific permission for that task. Never change the host Windows installation. Set `TRAY_BATTERY_DEMO=1` only for synthetic readings in debug builds. For physical checks, use captures supplied by the user or an explicitly authorized test machine. Compare against the known Sony and Razer probe results. Check sleep, charging, unplugging, switching to USB and multiple instances.
 
-Run the [build and test checks](docs/development.md), including `cargo machete`. List Windows tests before running them. In the VM check the build, tests, menu with receivers absent, refresh, second launch and exit. Check that upgrades preserve device selections.
+Run the [build and test checks](docs/development.md), including `cargo machete`. List Windows tests before running them. In the VM check the build, tests, menu and panel with receivers absent, settings pages, second launch and exit. Check that upgrades preserve device selections.
 
 Keep work scoped to Tray Battery. Leave Dependabot PRs, Save Guard, other apps and the GitHub profile alone unless explicitly requested. Coordinate shared library releases separately.
 

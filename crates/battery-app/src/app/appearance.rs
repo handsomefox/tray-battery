@@ -4,35 +4,63 @@ use std::ptr::null_mut;
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-use windows_sys::Win32::System::LibraryLoader::{
-    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows_sys::Win32::System::Registry::{
+    HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RegGetValueW,
 };
-use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
 };
 use windows_sys::core::{BOOL, PCWSTR, w};
 
-use crate::drawing::Theme;
+use crate::drawing::panel::lines::Palette;
+use crate::drawing::{Color, Theme};
 
-/// Windows has one theme for the taskbar and one for apps and their menus.
-#[derive(Clone, Copy)]
-pub(super) enum Setting {
-    Taskbar,
-    Apps,
-}
-
-pub(super) fn theme(setting: Setting) -> Theme {
-    let name = match setting {
-        Setting::Taskbar => w!("SystemUsesLightTheme"),
-        Setting::Apps => w!("AppsUseLightTheme"),
-    };
-    if personalization(name) == Some(0) {
+/// The theme of the taskbar and its flyouts. Apps have another one.
+pub(super) fn theme() -> Theme {
+    if personalization(w!("SystemUsesLightTheme")) == Some(0) {
         Theme::Dark
     } else {
         Theme::Light
     }
+}
+
+/// The colors of the panel.
+pub(super) fn palette() -> Palette {
+    let theme = theme();
+    Palette::new(theme, accent(theme))
+}
+
+/// The accent color that the user chose in Windows, in the shade that Windows
+/// uses for its switches. Without one, this is the blue of a new installation.
+fn accent(theme: Theme) -> Color {
+    // Eight colors of four bytes, from the lightest to the darkest.
+    let mut shades = [[0u8; 4]; 8];
+    let mut size = u32::try_from(size_of_val(&shades)).expect("a small number");
+    // SAFETY: the key and the name are static strings that end with NUL, and
+    // `shades` has `size` writable bytes.
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent"),
+            w!("AccentPalette"),
+            RRF_RT_REG_BINARY,
+            null_mut(),
+            (&raw mut shades).cast(),
+            &raw mut size,
+        )
+    };
+    let (shade, fallback) = match theme {
+        Theme::Dark => (1, 0x4c_c2ff),
+        Theme::Light => (4, 0x00_67c0),
+    };
+    let [red, green, blue, _] = shades[shade];
+    Color::rgb(if result == ERROR_SUCCESS {
+        u32::from_be_bytes([0, red, green, blue])
+    } else {
+        fallback
+    })
 }
 
 fn personalization(name: PCWSTR) -> Option<u32> {
@@ -64,27 +92,28 @@ pub(super) fn animations_are_on() -> bool {
     result != 0 && is_on != 0
 }
 
-/// Makes this process's menus follow the theme for apps. Returns whether that
-/// worked. Otherwise, menus are always light.
+/// Gives the menus of this process a theme, so that they match the panel.
+/// Without this, they are always light.
 ///
 /// Windows has no documented way to do this. File Explorer and many other
 /// programs call the same two functions in `uxtheme.dll`, which have numbers
 /// instead of names. They have meant the same since Windows 10 version 1903,
 /// so this does nothing on an older version.
-pub(super) fn follow_theme_in_menus() -> bool {
+pub(super) fn set_menu_theme(theme: Theme) {
     const VERSION_1903: u32 = 18362;
     const SET_PREFERRED_APP_MODE: usize = 135;
     const FLUSH_MENU_THEMES: usize = 136;
-    const ALLOW_DARK: i32 = 1;
+    const FORCE_DARK: i32 = 2;
+    const FORCE_LIGHT: i32 = 3;
 
     if build_number() < VERSION_1903 {
-        return false;
+        return;
     }
-    // SAFETY: the name is a static string, and Windows looks only in System32.
-    let library =
-        unsafe { LoadLibraryExW(w!("uxtheme.dll"), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+    // Windows loads this library into every process with a window.
+    // SAFETY: the name is a static string that ends with NUL.
+    let library = unsafe { GetModuleHandleW(w!("uxtheme.dll")) };
     if library.is_null() {
-        return false;
+        return;
     }
     let function = |number: usize| {
         // SAFETY: a name below 65536 is the number of an export.
@@ -94,7 +123,7 @@ pub(super) fn follow_theme_in_menus() -> bool {
         function(SET_PREFERRED_APP_MODE),
         function(FLUSH_MENU_THEMES),
     ) else {
-        return false;
+        return;
     };
     // SAFETY: export 135 takes and returns an int on the versions checked above.
     let set_mode = unsafe {
@@ -106,9 +135,18 @@ pub(super) fn follow_theme_in_menus() -> bool {
     let flush = unsafe {
         std::mem::transmute::<unsafe extern "system" fn() -> isize, extern "system" fn()>(flush)
     };
-    set_mode(ALLOW_DARK);
+    set_mode(match theme {
+        Theme::Dark => FORCE_DARK,
+        Theme::Light => FORCE_LIGHT,
+    });
     flush();
-    true
+}
+
+/// Windows 11 brought new fonts and rounded corners. It still calls itself
+/// version 10, so only the build number tells.
+pub(super) fn is_windows_11() -> bool {
+    const FIRST_BUILD: u32 = 22000;
+    build_number() >= FIRST_BUILD
 }
 
 fn build_number() -> u32 {

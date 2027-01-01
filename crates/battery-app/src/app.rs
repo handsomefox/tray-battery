@@ -1,6 +1,7 @@
 //! The tray application. Everything here runs on the thread of one hidden
 //! window, except the scans in [`monitor`] and the downloads in [`update`],
-//! which post a message to the window when they have something new.
+//! which post a message to the window when they have something new. The
+//! [`panel`] has a window of its own on the same thread.
 
 mod appearance;
 mod autostart;
@@ -10,27 +11,28 @@ pub(crate) mod dialog;
 mod gdi;
 mod menu;
 mod monitor;
+mod panel;
 mod storage;
 mod tray_icon;
 mod update;
 mod window;
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::io;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{LPARAM, WPARAM};
+use windows_sys::Win32::Foundation::{LPARAM, POINT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    WM_DISPLAYCHANGE, WM_LBUTTONUP, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER,
+    GetCursorPos, WM_DISPLAYCHANGE, WM_SETTINGCHANGE, WM_TIMER,
 };
 
-use appearance::Setting;
-use menu::{Action, Contents, Menu};
-use monitor::Monitor;
+use menu::Command;
+use monitor::{Monitor, Scan};
+use panel::Panel;
 use storage::Storage;
-use tray_icon::TrayIcon;
+use tray_icon::{Event, TrayIcon};
 use update::Updates;
 use window::{Waker, Window};
 
@@ -38,7 +40,8 @@ use crate::battery::Battery;
 use crate::drawing::meter::{self, Frame};
 use crate::drivers::{self, Device};
 use crate::history::History;
-use crate::labels::{self, Row};
+use crate::labels::{self, Row, Tone};
+use crate::pages::{Action, Page, Switch, View};
 use crate::reading::{Reading, Unit};
 use crate::settings::Settings;
 
@@ -54,39 +57,60 @@ thread_local! {
 /// Shows the icon and returns when the user exits.
 pub(crate) fn run() -> io::Result<()> {
     let window = Window::create()?;
-    let (storage, settings, history) = Storage::open();
+    let saved = Storage::open();
     let app = Rc::new(App {
         icon: TrayIcon::new(window),
         monitor: Monitor::start(Waker::new(window, window::SCANNED))?,
         updates: Updates::new(Waker::new(window, window::UPDATE_PROGRESS)),
-        storage,
-        state: RefCell::new(State::new(settings, history)),
+        storage: saved.storage,
+        state: RefCell::new(State::new(saved.settings, saved.history)),
+        panel: RefCell::new(None),
+        closed_by_icon: Cell::new(None),
+        notification: Cell::new(Notification::Battery),
+        welcomed: Cell::new(None),
+        withdrawn: Cell::new(None),
         window,
     });
     APP.with(|cell| cell.set(Rc::clone(&app)).ok());
     app.scan();
     app.refresh_icon();
+    if saved.is_first_launch {
+        app.welcome();
+    }
     window::run_message_loop();
+    app.close_panel();
     app.icon.remove();
     Ok(())
 }
 
+/// Returns `None` until the app is ready. Messages can arrive before that.
+fn app() -> Option<Rc<App>> {
+    APP.with(|cell| cell.get().cloned())
+}
+
 /// Handles a window message. Returns whether it was for the app.
 fn handle_message(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
-    // A message can arrive before the app is ready.
-    let Some(app) = APP.with(|cell| cell.get().cloned()) else {
+    let Some(app) = app() else {
         return false;
     };
     match message {
-        window::ICON_CLICKED => {
-            // Windows sends every mouse event over the icon here.
-            if matches!(u32::try_from(lparam), Ok(WM_LBUTTONUP | WM_RBUTTONUP)) {
-                app.show_menu();
-            }
-        }
+        window::ICON_EVENT => match Event::from_message(wparam, lparam) {
+            Some(Event::Click) => app.toggle_panel(),
+            // Windows can send this twice for one press.
+            Some(Event::KeyPress) => app.open_panel(View::Readings, true),
+            Some(Event::Menu(position)) => app.show_menu(position),
+            Some(Event::NotificationClick) => app.follow_notification(),
+            None => {}
+        },
         window::SCANNED => app.take_readings(),
-        window::UPDATE_PROGRESS => app.updates.continue_update(),
+        window::UPDATE_PROGRESS => {
+            if app.updates.continue_update() {
+                window::quit();
+            }
+            app.refresh_panel();
+        }
         WM_TIMER if wparam == window::ANIMATION_TIMER => app.animate(),
+        WM_TIMER if wparam == window::PANEL_TIMER => app.scan(),
         WM_TIMER if wparam == window::DEVICES_TIMER => {
             app.window.stop_timer(window::DEVICES_TIMER);
             app.scan();
@@ -95,7 +119,7 @@ fn handle_message(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
         // The theme, the scale, or the animation setting may have changed. Let
         // Windows handle the message too.
         WM_SETTINGCHANGE | WM_DISPLAYCHANGE => {
-            app.refresh_icon();
+            app.refresh();
             return false;
         }
         _ if window::is_taskbar_created(message) => app.refresh_icon(),
@@ -113,6 +137,27 @@ struct App {
     updates: Updates,
     storage: Storage,
     state: RefCell<State>,
+    /// While it is open.
+    panel: RefCell<Option<Rc<Panel>>>,
+    /// When the panel closed because the user clicked the icon. Windows reports
+    /// the click afterward, and that must not open the panel again.
+    closed_by_icon: Cell<Option<Instant>>,
+    /// The newest one, which decides what a click on it does.
+    notification: Cell<Notification>,
+    /// When the app showed its welcome.
+    welcomed: Cell<Option<Instant>>,
+    /// When the user turned enhanced reports off, until the next scan shows
+    /// whether a controller still sends them.
+    withdrawn: Cell<Option<Instant>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Notification {
+    Battery,
+    /// Offers to start with Windows.
+    Welcome,
+    /// Needs no click.
+    Done,
 }
 
 struct State {
@@ -126,6 +171,7 @@ struct State {
 /// A notification about a low battery.
 #[derive(Debug, PartialEq, Eq)]
 struct Alert {
+    device: &'static Device,
     title: String,
     text: String,
 }
@@ -158,12 +204,12 @@ impl State {
 
     /// Learns from the last scan. Returns whether there is something to save.
     fn learn(&mut self, now: Instant) -> bool {
-        if !self.settings.estimates {
-            return false;
-        }
         let mut is_changed = false;
         for (device, reading) in &self.readings {
-            is_changed |= self.history.observe(device, reading, now);
+            is_changed |= self.history.remember(device, reading);
+            if self.settings.estimates {
+                is_changed |= self.history.observe(device, reading, now);
+            }
         }
         is_changed
     }
@@ -178,7 +224,8 @@ impl State {
                 if self.settings.set_low(device, true) && self.settings.alerts {
                     let row = self.rows(device).swap_remove(position);
                     alerts.push(Alert {
-                        title: format!("{}: low battery", row.name),
+                        device,
+                        title: format!("{} is low", row.name),
                         text: row.brief,
                     });
                 }
@@ -196,7 +243,31 @@ impl State {
         } else {
             None
         };
-        labels::rows(device, reading, time_left)
+        labels::rows(device, reading, time_left, self.history.last(device))
+    }
+
+    /// The rows of the panel. Devices that it already shows keep their places.
+    /// Of the others, those with a low battery come first, and those without a
+    /// reading come last.
+    fn panel_rows(&self, shown: &[&'static Device]) -> Vec<(&'static Device, Row)> {
+        let mut devices: Vec<_> = self
+            .settings
+            .shown()
+            .map(|device| (device, self.rows(device)))
+            .collect();
+        devices.sort_by_key(|(device, rows)| {
+            let has = |tone| rows.iter().any(|row| row.tone == tone);
+            let place = shown.iter().position(|known| known == device);
+            (
+                place.unwrap_or(shown.len()),
+                !has(Tone::Low),
+                has(Tone::Old),
+            )
+        });
+        devices
+            .into_iter()
+            .flat_map(|(device, rows)| rows.into_iter().map(move |row| (device, row)))
+            .collect()
     }
 
     fn meter_rows(&self) -> Vec<Option<Battery>> {
@@ -207,10 +278,6 @@ impl State {
     }
 
     fn tooltip(&self) -> String {
-        // The tooltip would cover the menu.
-        if self.is_menu_open {
-            return String::new();
-        }
         let rows: Vec<Row> = self
             .settings
             .shown()
@@ -230,16 +297,34 @@ impl App {
     }
 
     fn take_readings(&self) {
-        let Some(readings) = self.monitor.latest() else {
+        let Some(Scan { started, readings }) = self.monitor.latest() else {
             return;
         };
         let mut state = self.state.borrow_mut();
         let old_settings = state.settings.clone();
         state.update(readings);
         let has_learned = state.learn(Instant::now());
-        let alerts = state.new_alerts();
+        // A click does not say which notification it was on, so an alert waits
+        // until the welcome is gone.
+        let alerts = if self.is_welcoming() {
+            Vec::new()
+        } else {
+            state.new_alerts()
+        };
+        drop(state);
+        self.refresh();
+        for alert in alerts {
+            if self.icon.notify(&alert.title, &alert.text, true) {
+                self.notification.set(Notification::Battery);
+            } else {
+                // The next scan tries again.
+                let mut state = self.state.borrow_mut();
+                state.settings.set_low(alert.device, false);
+            }
+        }
         // If these fail, the app still has everything in memory. The user did
         // nothing that needs an answer.
+        let state = self.state.borrow();
         if state.settings != old_settings {
             let _ = self.storage.save(&state.settings);
         }
@@ -247,21 +332,51 @@ impl App {
             let _ = self.storage.save_history(&state.history);
         }
         drop(state);
+        let withdrawn = self.withdrawn.get();
+        if withdrawn.is_some_and(|withdrawn| started >= withdrawn) {
+            self.withdrawn.set(None);
+            self.advise_to_reconnect();
+        }
+    }
+
+    /// Shows the current state everywhere.
+    fn refresh(&self) {
         self.refresh_icon();
-        for alert in alerts {
-            self.icon.alert(&alert.title, &alert.text);
+        self.refresh_panel();
+    }
+
+    fn refresh_panel(&self) {
+        let Some(panel) = self.panel() else {
+            return;
+        };
+        panel.update(self.page(panel.view(), &panel.devices()));
+    }
+
+    /// `shown` has the devices that the page already shows.
+    fn page(&self, view: View, shown: &[&'static Device]) -> Page {
+        let state = self.state.borrow();
+        match view {
+            View::Readings => Page::readings(state.panel_rows(shown)),
+            View::Settings => Page::settings(&state.settings, autostart::is_on()),
+            View::About => Page::about(&self.updates.state()),
+            View::Devices => Page::devices(&state.settings),
+            View::Device(device) => Page::device(
+                &state.settings,
+                device,
+                state.reading(device).is_not_detected(),
+            ),
         }
     }
 
     /// Redraws the icon, and starts or stops its animation.
     fn refresh_icon(&self) {
-        let is_filling = self
-            .state
-            .borrow()
+        let state = self.state.borrow();
+        let is_filling = state
             .meter_rows()
             .into_iter()
             .flatten()
             .any(Battery::is_filling);
+        drop(state);
         self.window
             .set_animation(is_filling && appearance::animations_are_on());
         self.draw_icon();
@@ -277,81 +392,220 @@ impl App {
     fn draw_icon(&self) {
         let state = self.state.borrow();
         let side = tray_icon::side();
-        let theme = appearance::theme(Setting::Taskbar);
-        let meter = meter::draw(&state.meter_rows(), state.frame, side, theme);
-        self.icon.show(meter.as_ref(), &state.tooltip());
+        let theme = appearance::theme();
+        let picture = meter::draw(&state.meter_rows(), state.frame, side, theme);
+        // The tooltip would cover the menu and the panel.
+        let tooltip = if state.is_menu_open || self.panel().is_some() {
+            String::new()
+        } else {
+            state.tooltip()
+        };
+        self.icon.show(picture.as_ref(), &tooltip);
     }
 
-    fn show_menu(&self) {
-        {
-            let mut state = self.state.borrow_mut();
-            if state.is_menu_open {
-                return;
-            }
-            state.is_menu_open = true;
+    /// Returns the panel if it is open. Its window procedure needs it, so never
+    /// keep the field borrowed.
+    fn panel(&self) -> Option<Rc<Panel>> {
+        self.panel.borrow().clone()
+    }
+
+    fn toggle_panel(&self) {
+        const LONGEST_CLICK: Duration = Duration::from_secs(1);
+        let closed = self.closed_by_icon.take();
+        if closed.is_some_and(|closed| closed.elapsed() < LONGEST_CLICK) {
+            return;
         }
-        self.draw_icon();
-        let menu = {
-            let state = self.state.borrow();
-            Menu::new(&Contents {
-                state: &state,
-                starts_with_windows: autostart::is_on(),
-                update_progress: self.updates.progress(),
-            })
+        match self.panel() {
+            Some(panel) if !panel.is_blocked() => self.close_panel(),
+            _ => self.open_panel(View::Readings, false),
+        }
+    }
+
+    fn open_panel(&self, view: View, has_focus: bool) {
+        if let Some(panel) = self.panel() {
+            if panel.is_blocked() {
+                panel.show_dialog();
+            }
+            return;
+        }
+        let icon = self.icon.area().unwrap_or_default();
+        let readings = self.page(View::Readings, &[]);
+        let other = (view != View::Readings).then(|| (view, self.page(view, &[])));
+        match Panel::new(icon, readings, other, has_focus) {
+            Ok(panel) => {
+                let panel = Rc::new(panel);
+                *self.panel.borrow_mut() = Some(Rc::clone(&panel));
+                panel.show();
+                self.draw_icon();
+                self.scan();
+                self.window.start_panel_timer();
+            }
+            Err(error) => dialog::error("The panel did not open", &error.to_string()),
+        }
+    }
+
+    /// Goes to the page before, or closes the panel on the first page.
+    fn go_back(&self) {
+        let Some(panel) = self.panel() else {
+            return;
         };
-        let action = menu.show(self.window);
+        match panel.before() {
+            Some((view, shown)) => panel.go_back(self.page(view, &shown)),
+            None => self.close_panel(),
+        }
+    }
+
+    fn open_view(&self, view: View) {
+        match self.panel() {
+            Some(panel) => panel.open(view, self.page(view, &[])),
+            None => self.open_panel(view, false),
+        }
+    }
+
+    fn close_panel(&self) {
+        let Some(panel) = self.panel.take() else {
+            return;
+        };
+        self.window.stop_timer(window::PANEL_TIMER);
+        panel.close();
+        self.draw_icon();
+    }
+
+    /// Closes the panel after a click somewhere else, but not for a dialog of
+    /// the app.
+    fn leave_panel(&self) {
+        if self.panel().is_some_and(|panel| panel.is_blocked()) {
+            return;
+        }
+        let mut pointer = POINT::default();
+        // SAFETY: `pointer` is writable.
+        unsafe { GetCursorPos(&raw mut pointer) };
+        let icon = self.icon.area();
+        if icon.is_some_and(|icon| icon.contains(pointer.x, pointer.y)) {
+            self.closed_by_icon.set(Some(Instant::now()));
+        }
+        self.close_panel();
+    }
+
+    /// Says where the app is, because Windows may hide its icon.
+    fn welcome(&self) {
+        let offer = if autostart::is_on() {
+            ""
+        } else {
+            " Click here to start it with Windows."
+        };
+        let is_shown = self.icon.notify(
+            "Tray Battery is running",
+            &format!("Drag its icon out of the ^ menu to keep it in view.{offer}"),
+            false,
+        );
+        if is_shown {
+            self.notification.set(Notification::Welcome);
+            self.welcomed.set(Some(Instant::now()));
+        }
+        // The file marks that this was not the last launch.
+        let _ = self.storage.save(&self.state.borrow().settings);
+    }
+
+    fn is_welcoming(&self) -> bool {
+        // Windows shows a notification for five seconds, unless the user asked
+        // for more.
+        const LONG_ENOUGH: Duration = Duration::from_secs(20);
+        self.welcomed
+            .get()
+            .is_some_and(|welcomed| welcomed.elapsed() < LONG_ENOUGH)
+    }
+
+    fn follow_notification(&self) {
+        match self.notification.get() {
+            Notification::Battery => self.open_panel(View::Readings, false),
+            Notification::Welcome if !autostart::is_on() => {
+                autostart::toggle();
+                if autostart::is_on() {
+                    self.notification.set(Notification::Done);
+                    self.icon.notify(
+                        "Tray Battery starts with Windows",
+                        "You can change this in its settings.",
+                        false,
+                    );
+                }
+            }
+            Notification::Welcome | Notification::Done => {}
+        }
+    }
+
+    fn show_menu(&self, position: POINT) {
+        if self.state.borrow().is_menu_open {
+            return;
+        }
+        self.state.borrow_mut().is_menu_open = true;
+        self.draw_icon();
+        let command = menu::show(self.window.handle(), position);
         self.state.borrow_mut().is_menu_open = false;
         self.draw_icon();
-        if let Some(action) = action {
-            self.run(action);
+        match command {
+            Some(Command::Open) => self.open_panel(View::Readings, false),
+            Some(Command::Settings) => self.open_panel(View::Settings, false),
+            Some(Command::CheckForUpdates) => {
+                // This page shows what comes of it.
+                self.updates.check();
+                self.open_panel(View::About, false);
+            }
+            Some(Command::Exit) => window::quit(),
+            None => {}
         }
     }
 
+    /// Does what a click in the panel asks for.
     fn run(&self, action: Action) {
         match action {
-            Action::Refresh => self.scan(),
+            Action::Open(view) => return self.open_view(view),
+            Action::Toggle(Switch::Autostart) => autostart::toggle(),
+            Action::Toggle(Switch::Estimates) => {
+                self.change_settings(|settings| settings.estimates = !settings.estimates);
+            }
+            Action::Toggle(Switch::Alerts) => {
+                self.change_settings(|settings| settings.alerts = !settings.alerts);
+            }
+            Action::Toggle(Switch::EnhancedReports) => self.toggle_enhanced_reports(),
             Action::SetVisibility(device, visibility) => {
                 self.change_settings(|settings| settings.set(device, visibility));
             }
-            Action::Forget(device) => self.forget(device),
-            Action::ToggleEstimates => {
-                self.change_settings(|settings| settings.estimates = !settings.estimates);
+            Action::Forget(device) => {
+                self.forget(device);
+                return self.go_back();
             }
-            Action::ToggleAlerts => {
-                self.change_settings(|settings| settings.alerts = !settings.alerts);
-            }
-            Action::ToggleEnhancedReports => self.toggle_enhanced_reports(),
-            Action::ToggleAutostart => autostart::toggle(),
-            Action::ShowSupportedDevices => window::open_url(SUPPORTED_DEVICES),
             Action::CheckForUpdates => self.updates.check(),
-            Action::Exit => window::quit(),
+            Action::InstallUpdate => self.updates.install(),
+            Action::OpenLink(url) => window::open_url(url),
         }
+        self.refresh_panel();
     }
 
     fn forget(&self, device: &'static Device) {
-        self.change_settings(|settings| settings.forget(device));
-        let mut state = self.state.borrow_mut();
-        // The device is still there if the settings could not be saved.
-        if state.settings.visibility(device).is_none() {
+        if self.change_settings(|settings| settings.forget(device)) {
+            let mut state = self.state.borrow_mut();
             state.history.forget(device);
             let _ = self.storage.save_history(&state.history);
         }
     }
 
-    /// Changes the settings if they can be saved, and scans again.
-    fn change_settings(&self, change: impl FnOnce(&mut Settings)) {
+    /// Changes the settings if they can be saved, and scans again. Returns
+    /// whether the change is in effect.
+    fn change_settings(&self, change: impl FnOnce(&mut Settings)) -> bool {
         let mut settings = self.state.borrow().settings.clone();
         change(&mut settings);
         if settings == self.state.borrow().settings {
-            return;
+            return true;
         }
         if let Err(error) = self.storage.save(&settings) {
             dialog::error("Your settings were not saved", &error.to_string());
-            return;
+            return false;
         }
         self.state.borrow_mut().settings = settings;
         self.scan();
-        self.refresh_icon();
+        self.refresh();
+        true
     }
 
     fn toggle_enhanced_reports(&self) {
@@ -369,10 +623,16 @@ impl App {
         {
             return;
         }
-        self.change_settings(|settings| settings.enhanced_reports = turn_on);
+        if self.change_settings(|settings| settings.enhanced_reports = turn_on) {
+            self.withdrawn.set((!turn_on).then(Instant::now));
+            self.scan();
+        }
+    }
+
+    fn advise_to_reconnect(&self) {
         let is_enhanced = drivers::by_key(DUALSENSE)
             .is_some_and(|device| self.state.borrow().reading(device).has_bluetooth_battery());
-        if !turn_on && is_enhanced {
+        if is_enhanced {
             dialog::inform(
                 "Reconnect your DualSense",
                 "It stays in enhanced mode until it disconnects. Turn the controller off and on \
@@ -383,8 +643,6 @@ impl App {
 }
 
 const DUALSENSE: &str = "dualsense";
-const SUPPORTED_DEVICES: &str =
-    "https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md";
 
 #[cfg(test)]
 mod tests {
@@ -444,7 +702,7 @@ mod tests {
         assert_eq!(state.meter_rows(), [Some(headset)]);
         assert_eq!(
             state.tooltip(),
-            "INZONE: USB · 86% · Not charging\nDualSense: USB · 35% · Charging"
+            "Sony INZONE H9 II: 86%\nSony DualSense: 35% · Charging"
         );
     }
 
@@ -460,15 +718,13 @@ mod tests {
             (device("viper-v3-pro"), scanned(Status::Battery(mouse))),
         ]));
         assert_eq!(state.meter_rows(), [None, Some(mouse)]);
-        assert_eq!(state.tooltip(), "Viper: USB · 65% · Not charging");
+        assert_eq!(state.tooltip(), "Razer Viper V3 Pro: 65%");
         state.update(Readings::from([(
             device("viper-v3-pro"),
             Reading::Scanned(Vec::new()),
         )]));
         state.settings.forget(device("inzone-h9-ii"));
         assert_eq!(state.tooltip(), "Tray Battery: no devices found");
-        state.is_menu_open = true;
-        assert_eq!(state.tooltip(), "");
     }
 
     #[test]
@@ -479,7 +735,7 @@ mod tests {
         );
         state.settings.set(device("inzone-h9-ii"), Visibility::Off);
         assert_eq!(state.meter_rows(), [None]);
-        assert_eq!(state.tooltip(), "Viper: Checking…");
+        assert_eq!(state.tooltip(), "Razer Viper V3 Pro: Checking…");
     }
 
     #[test]
@@ -488,14 +744,16 @@ mod tests {
         let mut state = State::new(Settings::default(), history);
         let mut alerts = |percent, power| {
             state.update(mouse(percent, power));
+            state.learn(Instant::now());
             state.new_alerts()
         };
         assert_eq!(alerts(21, Power::NotCharging), []);
         assert_eq!(
             alerts(20, Power::NotCharging),
             [Alert {
-                title: "Razer Viper V3 Pro: low battery".into(),
-                text: "20% · est. 20h left".into(),
+                device: device("viper-v3-pro"),
+                title: "Razer Viper V3 Pro is low".into(),
+                text: "20% · ~20h left".into(),
             }]
         );
         assert_eq!(alerts(21, Power::NotCharging), []);
@@ -510,8 +768,8 @@ mod tests {
         let history = History::parse("viper-v3-pro 36000 10 0 0");
         let mut state = State::new(settings, history);
         state.update(mouse(10, Power::NotCharging));
-        assert!(!state.learn(Instant::now()));
+        state.learn(Instant::now());
         assert_eq!(state.new_alerts(), []);
-        assert_eq!(state.tooltip(), "Viper: Wireless · 10% · Not charging");
+        assert_eq!(state.tooltip(), "Razer Viper V3 Pro: 10%");
     }
 }

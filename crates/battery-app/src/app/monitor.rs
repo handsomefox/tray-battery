@@ -5,10 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::drivers::microsoft::xbox;
-use crate::drivers::{Device, Source, catalog};
+use crate::drivers::{Device, Source, by_key, catalog};
 use crate::platform::{bluetooth, hid, xinput};
 
 use super::Readings;
@@ -21,9 +21,9 @@ const INTERVAL: Duration = Duration::from_secs(30);
 
 pub(super) struct Monitor {
     requests: Sender<Vec<&'static Device>>,
-    results: Receiver<Readings>,
-    /// Shared with the scan, so that turning the setting off stops a request
-    /// that a running scan has not sent yet.
+    results: Receiver<Scan>,
+    /// Shared with the scan, so that turning off the setting or the model
+    /// stops a request that a running scan has not sent yet.
     enhanced_reports: Arc<AtomicBool>,
 }
 
@@ -53,24 +53,30 @@ impl Monitor {
     /// Scans now, and then at intervals, for every supported model that is not
     /// off.
     pub(super) fn scan(&self, settings: &Settings) {
-        self.enhanced_reports
-            .store(settings.enhanced_reports, Ordering::Relaxed);
-        let devices = catalog()
-            .filter(|device| settings.visibility(device) != Some(Visibility::Off))
-            .collect();
+        let is_off = |device| settings.visibility(device) == Some(Visibility::Off);
+        // A running scan can still have a device that is off now.
+        let may_switch = settings.enhanced_reports && !by_key(super::DUALSENSE).is_some_and(is_off);
+        self.enhanced_reports.store(may_switch, Ordering::Relaxed);
+        let devices = catalog().filter(|device| !is_off(device)).collect();
         // Fails only if the thread panicked. The last readings stay.
         let _ = self.requests.send(devices);
     }
 
     /// Returns the newest finished scan that was not returned before.
-    pub(super) fn latest(&self) -> Option<Readings> {
+    pub(super) fn latest(&self) -> Option<Scan> {
         self.results.try_iter().last()
     }
 }
 
+/// A finished scan.
+pub(super) struct Scan {
+    pub(super) started: Instant,
+    pub(super) readings: Readings,
+}
+
 struct Worker {
     requests: Receiver<Vec<&'static Device>>,
-    results: Sender<Readings>,
+    results: Sender<Scan>,
     waker: Waker,
     enhanced_reports: Arc<AtomicBool>,
 }
@@ -85,8 +91,9 @@ impl Worker {
             if let Some(newest) = self.requests.try_iter().last() {
                 devices = newest;
             }
+            let started = Instant::now();
             let readings = scan_all(&devices, &self.enhanced_reports);
-            if self.results.send(readings).is_err() {
+            if self.results.send(Scan { started, readings }).is_err() {
                 return;
             }
             self.waker.wake();

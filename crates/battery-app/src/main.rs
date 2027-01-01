@@ -2,8 +2,8 @@
 //! Windows tray icon.
 //!
 //! Each supported model has a driver in [`drivers`]. [`scan`] runs the drivers
-//! and returns a [`reading`] for each model. [`labels`] and [`drawing`] turn the
-//! readings into the menu, the tooltip, and the icon. Only [`platform`] and
+//! and returns a [`reading`] for each model. [`labels`] and [`pages`] put the
+//! readings into words, and [`drawing`] draws them. Only [`platform`] and
 //! [`app`] call Windows, so the tests for the rest also run on Linux.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -20,6 +20,7 @@ mod drivers;
 mod hid;
 mod history;
 mod labels;
+mod pages;
 #[cfg(windows)]
 mod platform;
 mod reading;

@@ -14,6 +14,7 @@ impl Percentage {
     pub(crate) fn new(value: u8) -> Option<Self> {
         (value <= Self::FULL.0).then_some(Self(value))
     }
+
     pub(crate) fn get(self) -> u8 {
         self.0
     }
@@ -25,7 +26,7 @@ impl fmt::Display for Percentage {
     }
 }
 
-/// The four steps of the tray meter, which are also the four levels that
+/// The four steps of the meter, which are also the four levels that
 /// `XInput` reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Level {
@@ -57,6 +58,21 @@ pub(crate) enum Charge {
 }
 
 impl Charge {
+    /// Reads the text that [`Display`](fmt::Display) writes.
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        if let Some(number) = text.strip_suffix('%') {
+            let (number, kind): (_, fn(Percentage) -> Self) = match number.strip_prefix('~') {
+                Some(number) => (number, Self::Estimate),
+                None => (number, Self::Exact),
+            };
+            return Percentage::new(number.parse().ok()?).map(kind);
+        }
+        [Level::Empty, Level::Low, Level::Medium, Level::Full]
+            .map(Self::Coarse)
+            .into_iter()
+            .find(|charge| charge.to_string() == text)
+    }
+
     pub(crate) fn level(self) -> Level {
         match self {
             Self::Coarse(level) => level,
@@ -68,6 +84,7 @@ impl Charge {
             },
         }
     }
+
     pub(crate) fn percentage(self) -> Option<Percentage> {
         match self {
             Self::Exact(percent) | Self::Estimate(percent) => Some(percent),
@@ -98,18 +115,6 @@ pub(crate) enum Power {
     Full,
 }
 
-impl fmt::Display for Power {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::OnBattery => "On battery",
-            Self::Charging => "Charging",
-            Self::NotCharging => "Not charging",
-            Self::CableConnected => "Cable connected",
-            Self::Full => "Full",
-        })
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Battery {
     pub(crate) charge: Charge,
@@ -125,13 +130,19 @@ impl Battery {
     }
 }
 
+/// The tests compare readings as text.
+#[cfg(test)]
 impl fmt::Display for Battery {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.charge.fmt(f)?;
-        match self.power {
-            Some(power) => write!(f, " · {power}"),
-            None => Ok(()),
-        }
+        f.write_str(match self.power {
+            None => "",
+            Some(Power::OnBattery) => " · On battery",
+            Some(Power::Charging) => " · Charging",
+            Some(Power::NotCharging) => " · Not charging",
+            Some(Power::CableConnected) => " · Cable connected",
+            Some(Power::Full) => " · Full",
+        })
     }
 }
 
@@ -161,18 +172,19 @@ mod tests {
     }
 
     #[test]
-    fn text_shows_how_precise_the_reading_is() {
+    fn text_shows_how_precise_the_reading_is_and_reads_back() {
         let percent = Percentage::new(65).unwrap();
-        let text = |charge, power| Battery { charge, power }.to_string();
-        assert_eq!(
-            text(Charge::Exact(percent), Some(Power::Charging)),
-            "65% · Charging"
-        );
-        assert_eq!(
-            text(Charge::Estimate(percent), Some(Power::OnBattery)),
-            "~65% · On battery"
-        );
-        assert_eq!(text(Charge::Coarse(Level::Medium), None), "Medium");
+        for (charge, text) in [
+            (Charge::Exact(percent), "65%"),
+            (Charge::Estimate(percent), "~65%"),
+            (Charge::Coarse(Level::Medium), "Medium"),
+        ] {
+            assert_eq!(charge.to_string(), text);
+            assert_eq!(Charge::parse(text), Some(charge));
+        }
+        for bad in ["", "65", "101%", "~Medium", "Half"] {
+            assert_eq!(Charge::parse(bad), None, "{bad}");
+        }
     }
 
     #[test]

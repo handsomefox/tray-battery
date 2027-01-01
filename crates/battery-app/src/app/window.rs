@@ -14,8 +14,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::w;
 
-/// The mouse did something over the tray icon.
-pub(super) const ICON_CLICKED: u32 = WM_APP + 1;
+/// The user did something with the tray icon.
+pub(super) const ICON_EVENT: u32 = WM_APP + 1;
 /// A scan finished.
 pub(super) const SCANNED: u32 = WM_APP + 2;
 /// An update check or a download got further.
@@ -23,6 +23,10 @@ pub(super) const UPDATE_PROGRESS: u32 = WM_APP + 3;
 
 pub(super) const ANIMATION_TIMER: usize = 1;
 const FRAME_MILLISECONDS: u32 = 500;
+
+/// Runs while the panel is open, so that it shows a change soon.
+pub(super) const PANEL_TIMER: usize = 3;
+const PANEL_SCAN_MILLISECONDS: u32 = 5000;
 
 pub(super) const DEVICES_TIMER: usize = 2;
 /// Windows announces each part of a new device on its own. Wait for the last
@@ -81,6 +85,10 @@ impl Window {
         } else {
             self.stop_timer(ANIMATION_TIMER);
         }
+    }
+
+    pub(super) fn start_panel_timer(self) {
+        self.start_timer(PANEL_TIMER, PANEL_SCAN_MILLISECONDS);
     }
 
     /// Starts the timer that ends once no device has come or gone for a while.

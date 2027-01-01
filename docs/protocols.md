@@ -10,7 +10,7 @@ Tray Battery recognizes devices by these vendor and product IDs, which are hexad
 | Sony DualShock 4 | `054C` | `05C4`, `09CC` | USB input reports and enhanced Bluetooth input reports |
 | Razer Viper V3 Pro | `1532` | `00C0` cable, `00C1` receiver | Feature reports, with a charge from 0 to 255 |
 | HyperX Cloud III Wireless | `03F0` | `05B7` | Interface 3 of the receiver, with a percentage and a cable flag |
-| Xbox / XInput | `045E` | `0B13`, `0B20`, `0B22` | XInput, and the Windows battery property for these Bluetooth Low Energy products |
+| Xbox Controller | `045E` | `0B13`, `0B20`, `0B22` | XInput, and the Windows battery property for these Bluetooth Low Energy products |
 
 ## Headsets and mouse
 

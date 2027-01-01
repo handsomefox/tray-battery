@@ -42,8 +42,6 @@ pub(crate) struct Device {
     /// Names the model in the settings file. Never change it.
     pub(crate) key: &'static str,
     pub(crate) name: &'static str,
-    /// Fits the tooltip, which Windows limits to 127 characters.
-    pub(crate) short_name: &'static str,
     pub(crate) kind: Kind,
     pub(crate) source: Source,
 }
@@ -52,9 +50,9 @@ impl Device {
     /// Where a newly found device shows up, until the user chooses.
     pub(crate) fn default_visibility(&self) -> Visibility {
         match self.kind {
-            Kind::Headset | Kind::Mouse => Visibility::IconAndTooltip,
+            Kind::Headset | Kind::Mouse => Visibility::Icon,
             // Controllers come and go, which would move the rows of the meter.
-            Kind::Controller => Visibility::TooltipOnly,
+            Kind::Controller => Visibility::Panel,
         }
     }
 }

@@ -9,7 +9,6 @@ const PRODUCT: u16 = 0x0df2;
 pub(super) const DEVICE: Device = Device {
     key: "dualsense-edge",
     name: "Sony DualSense Edge",
-    short_name: "Edge",
     kind: Kind::Controller,
     source: Source::Hid(&dualsense::controller(&[
         HardwareId::usb(VENDOR, PRODUCT),

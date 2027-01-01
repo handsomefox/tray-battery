@@ -44,6 +44,14 @@ fn app_icon() -> PCWSTR {
     std::ptr::without_provenance(APP_ICON)
 }
 
+/// The open panel, or a dialog in front of it. Windows disables the owner until
+/// the new dialog closes.
+fn owner() -> HWND {
+    super::app()
+        .and_then(|app| app.panel())
+        .map_or(null_mut(), |panel| panel.front())
+}
+
 /// Shows a dialog and returns the ID of the button that closed it.
 fn show(heading: &str, text: &str, icon: PCWSTR, question: Option<&Question>) -> i32 {
     let heading = wide(heading);
@@ -60,7 +68,7 @@ fn show(heading: &str, text: &str, icon: PCWSTR, question: Option<&Question>) ->
     };
     let config = TASKDIALOGCONFIG {
         cbSize: u32::try_from(size_of::<TASKDIALOGCONFIG>()).expect("a small structure"),
-        hwndParent: null_mut(),
+        hwndParent: owner(),
         // SAFETY: null asks for the running executable, which has the icon.
         hInstance: unsafe { GetModuleHandleW(null()) },
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT,
@@ -82,8 +90,8 @@ fn show(heading: &str, text: &str, icon: PCWSTR, question: Option<&Question>) ->
     pressed
 }
 
-/// The app has no visible window, so Windows can open its dialogs behind
-/// others.
+/// While the panel is closed, the app has no visible window, so Windows can
+/// open its dialogs behind others.
 unsafe extern "system" fn bring_to_front(
     dialog: HWND,
     notification: u32,

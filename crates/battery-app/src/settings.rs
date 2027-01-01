@@ -22,21 +22,23 @@ const LOW_PREFIX: &str = "low:";
 /// Where a model's readings show up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Visibility {
-    IconAndTooltip,
-    TooltipOnly,
+    /// On the tray icon, and wherever [`Panel`](Self::Panel) is.
+    Icon,
+    /// In the panel and the tooltip.
+    Panel,
     /// Not shown and not read.
     Off,
 }
 
 impl Visibility {
-    pub(crate) const ALL: [Self; 3] = [Self::IconAndTooltip, Self::TooltipOnly, Self::Off];
+    pub(crate) const ALL: [Self; 3] = [Self::Icon, Self::Panel, Self::Off];
 }
 
 impl fmt::Display for Visibility {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::IconAndTooltip => "Icon and tooltip",
-            Self::TooltipOnly => "Tooltip only",
+            Self::Icon => "On icon",
+            Self::Panel => "Panel only",
             Self::Off => "Off",
         })
     }
@@ -93,11 +95,11 @@ impl Settings {
             return;
         }
         let (key, visibility) = if let Some(key) = line.strip_prefix(TOOLTIP_PREFIX) {
-            (key, Visibility::TooltipOnly)
+            (key, Visibility::Panel)
         } else if let Some(key) = line.strip_prefix(OFF_PREFIX) {
             (key, Visibility::Off)
         } else {
-            (line, Visibility::IconAndTooltip)
+            (line, Visibility::Icon)
         };
         if let Some(device) = by_key(key) {
             self.add(device, visibility);
@@ -108,8 +110,8 @@ impl Settings {
     pub(crate) fn to_text(&self) -> String {
         let devices = self.devices.iter().map(|(device, visibility)| {
             let prefix = match visibility {
-                Visibility::IconAndTooltip => "",
-                Visibility::TooltipOnly => TOOLTIP_PREFIX,
+                Visibility::Icon => "",
+                Visibility::Panel => TOOLTIP_PREFIX,
                 Visibility::Off => OFF_PREFIX,
             };
             format!("{prefix}{}\n", device.key)
@@ -129,18 +131,19 @@ impl Settings {
         devices.chain(switches).chain(low).collect()
     }
 
-    /// The models in the menu and the tooltip, in display order.
+    /// Every remembered model, in display order.
+    pub(crate) fn devices(&self) -> impl Iterator<Item = &'static Device> {
+        self.devices_where(|_| true)
+    }
+
+    /// The models in the panel and the tooltip, in display order.
     pub(crate) fn shown(&self) -> impl Iterator<Item = &'static Device> {
         self.devices_where(|visibility| visibility != Visibility::Off)
     }
 
     /// The models with a meter row.
     pub(crate) fn on_icon(&self) -> impl Iterator<Item = &'static Device> {
-        self.devices_where(|visibility| visibility == Visibility::IconAndTooltip)
-    }
-
-    pub(crate) fn off(&self) -> impl Iterator<Item = &'static Device> {
-        self.devices_where(|visibility| visibility == Visibility::Off)
+        self.devices_where(|visibility| visibility == Visibility::Icon)
     }
 
     fn devices_where(
@@ -208,7 +211,7 @@ impl Settings {
 
     fn fit(&self, device: &Device, visibility: Visibility) -> Visibility {
         match visibility {
-            Visibility::IconAndTooltip if !self.has_free_row(device) => Visibility::TooltipOnly,
+            Visibility::Icon if !self.has_free_row(device) => Visibility::Panel,
             other => other,
         }
     }
@@ -274,12 +277,12 @@ mod tests {
 
         let last = settings.shown().last().unwrap();
         let first = settings.shown().next().unwrap();
-        settings.set(last, Visibility::IconAndTooltip);
-        assert_eq!(settings.visibility(last), Some(Visibility::TooltipOnly));
+        settings.set(last, Visibility::Icon);
+        assert_eq!(settings.visibility(last), Some(Visibility::Panel));
         // A model that already has a row can keep it.
         assert!(settings.has_free_row(first));
-        settings.set(first, Visibility::TooltipOnly);
-        settings.set(last, Visibility::IconAndTooltip);
-        assert_eq!(settings.visibility(last), Some(Visibility::IconAndTooltip));
+        settings.set(first, Visibility::Panel);
+        settings.set(last, Visibility::Icon);
+        assert_eq!(settings.visibility(last), Some(Visibility::Icon));
     }
 }

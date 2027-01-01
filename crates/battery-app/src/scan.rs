@@ -54,7 +54,7 @@ pub(crate) fn scan(
         }
     }
     // The device is connected, but not in a mode that reports its battery. That
-    // is worth more to the user than "Not detected".
+    // is worth more to the user than "Not connected".
     if let Some(connection) = unsupported.filter(|_| found.units.is_empty()) {
         found.add(None, connection, || Status::Unavailable);
     }

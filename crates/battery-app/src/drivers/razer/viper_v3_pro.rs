@@ -8,7 +8,6 @@ use crate::hid::HardwareId;
 pub(super) const DEVICE: Device = Device {
     key: "viper-v3-pro",
     name: "Razer Viper V3 Pro",
-    short_name: "Viper",
     kind: Kind::Mouse,
     source: Source::Hid(&Mouse {
         hardware: &[
