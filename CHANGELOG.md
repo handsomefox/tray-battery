@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- **Settings** → **Notifications** has a new switch, **Fully charged**. It shows a notification when a charging device reaches 100%. It starts off.
+- Choose **10%**, **20%**, or **30%** as the low battery level on the same page. It sets when the low battery notification appears and when the icon turns red.
+- A headset or a mouse that is switched off or asleep now reads **Off or asleep**. **Not responding** remains for a device that gives no usable answer.
+- A PlayStation controller that disconnected from Bluetooth reads **Not connected**, even while Windows still lists it.
+- HyperX Cloud III Wireless headsets with two other receivers, `0C9D` and `0FCC`, are supported. Nobody has tested these with Tray Battery yet. [Report a problem](https://github.com/handsomefox/tray-battery/issues) if yours doesn't work.
+
 ## 1.0.1
 
 - A Razer Viper V3 Pro on its cable appears once. Its receiver no longer shows up as a second mouse that is **Not responding**. The mouse also gets its **Full in** estimate back while it charges on the cable.
