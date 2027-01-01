@@ -18,6 +18,7 @@ mod battery;
 mod drawing;
 mod drivers;
 mod hid;
+mod history;
 mod labels;
 #[cfg(windows)]
 mod platform;

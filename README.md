@@ -14,6 +14,7 @@ Tray Battery shows the battery levels of supported headsets, mice, and controlle
 | [Install Tray Battery](#install-tray-battery) | [Supported devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md) |
 | [Choose what appears on the icon](#choose-what-appears-on-the-icon) | [Meter colors and symbols](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#meter) |
 | [Check a battery](#check-a-battery) | [Multiple devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#multiple-devices) |
+| [See when to charge](#see-when-to-charge) | [Time estimates](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#time-estimates) |
 | [Restore a missing reading](#restore-a-missing-reading) | [Status messages](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#status-messages) |
 | [Start Tray Battery when you sign in](#start-tray-battery-when-you-sign-in) | [Release notes](https://github.com/handsomefox/tray-battery/blob/main/CHANGELOG.md) |
 | [Install an update](#install-an-update) | [Development](#development) |
@@ -51,11 +52,21 @@ Read the meter from top to bottom in menu order. Four green segments mean at lea
 
 If you connect two controllers of the same model, the meter shows the lower reading. Open the menu to see both, each with a number such as `Sony DualSense (#1)`.
 
-The menu below shows simulated readings. The `~` marks an estimate.
+The menu below shows simulated readings. The `~` marks an estimated charge.
 
 ![Tray menu with a battery symbol, a name, and a reading for two headsets, a mouse, and six controllers](https://raw.githubusercontent.com/handsomefox/tray-battery/main/docs/readings.png)
 
 Tray Battery checks at launch, every 30 seconds, and a second after Windows adds or removes a device. To check sooner, choose **Refresh now**. Reopen the menu to see the result.
+
+## See when to charge
+
+Use a device for a few percent of its battery, and Tray Battery starts to show the time left, such as **est. 8h left**. While the device charges, the same text is the time until it is full. The estimate appears in the menu and in the tooltip. It counts hours of use, so the time that a device is switched off doesn't change it. [Some devices have no estimate](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#time-estimates).
+
+When a battery drops to 20%, Windows shows one notification. The next one comes only after you charge the device.
+
+To turn either one off, clear **Settings** → **Battery estimates** or **Settings** → **Low battery alerts**.
+
+To make the estimates, Tray Battery measures how fast each model drains and charges. It saves those totals in `%LOCALAPPDATA%\tray-battery\history.txt`, without the times when you used the device. **Forget this device** deletes them for that model.
 
 ## Restore a missing reading
 

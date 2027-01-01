@@ -1,22 +1,26 @@
 //! The text for the tray menu and the tooltip.
 
-use crate::battery::Battery;
+use crate::battery::{Battery, Power};
 use crate::drivers::Device;
+use crate::history::TimeLeft;
 use crate::reading::{Connection, Reading, Status, Unit};
 
 /// One line of the menu and of the tooltip.
 pub(crate) struct Row {
     pub(crate) name: String,
     pub(crate) short_name: String,
-    /// The connection, the charge, and the power state.
+    /// The connection, the charge, the power state, and the time left.
     pub(crate) status: String,
+    /// Only the charge, whether it charges, and the time left.
+    pub(crate) brief: String,
     /// Only the charge, for a tooltip that runs out of space.
     pub(crate) summary: String,
     pub(crate) battery: Option<Battery>,
 }
 
 /// Returns a row for each unit, or one row that says why there are none.
-pub(crate) fn rows(device: &Device, reading: &Reading) -> Vec<Row> {
+/// `time_left` belongs to the only unit.
+pub(crate) fn rows(device: &Device, reading: &Reading, time_left: Option<TimeLeft>) -> Vec<Row> {
     let message = match reading {
         Reading::Checking => "Checking…",
         Reading::ScanFailed => "HID scan failed",
@@ -26,7 +30,7 @@ pub(crate) fn rows(device: &Device, reading: &Reading) -> Vec<Row> {
                 .zip(units)
                 .map(|(position, unit)| {
                     let number = (units.len() > 1).then_some(unit.player.unwrap_or(position));
-                    unit_row(device, number, unit)
+                    unit_row(device, number, unit, time_left)
                 })
                 .collect();
         }
@@ -35,12 +39,18 @@ pub(crate) fn rows(device: &Device, reading: &Reading) -> Vec<Row> {
         name: device.name.to_owned(),
         short_name: device.short_name.to_owned(),
         status: message.to_owned(),
+        brief: message.to_owned(),
         summary: message.to_owned(),
         battery: None,
     }]
 }
 
-fn unit_row(device: &Device, number: Option<usize>, unit: &Unit) -> Row {
+fn unit_row(
+    device: &Device,
+    number: Option<usize>,
+    unit: &Unit,
+    time_left: Option<TimeLeft>,
+) -> Row {
     let suffix = number.map_or_else(String::new, |number| format!(" (#{number})"));
     let (status, summary) = match unit.status {
         Status::Battery(battery) => (battery.to_string(), battery.charge.to_string()),
@@ -51,12 +61,19 @@ fn unit_row(device: &Device, number: Option<usize>, unit: &Unit) -> Row {
         Status::NoBatteryData => ("No battery data".to_owned(), no_data_summary(unit)),
         Status::Unavailable => ("Unavailable".to_owned(), "—".to_owned()),
     };
+    let battery = unit.status.battery();
+    let time_left = time_left.map_or_else(String::new, |time| format!(" · {time}"));
+    let charging = match battery.and_then(|battery| battery.power) {
+        Some(power @ Power::Charging) => format!(" · {power}"),
+        _ => String::new(),
+    };
     Row {
         name: format!("{}{suffix}", device.name),
         short_name: format!("{}{suffix}", device.short_name),
-        status: format!("{} · {status}", unit.connection),
+        status: format!("{} · {status}{time_left}", unit.connection),
+        brief: format!("{summary}{charging}{time_left}"),
         summary,
-        battery: unit.status.battery(),
+        battery,
     }
 }
 
@@ -68,16 +85,15 @@ fn no_data_summary(unit: &Unit) -> String {
 }
 
 /// Joins the rows into at most `capacity` UTF-16 units. If they do not fit, it
-/// uses the summaries. If those do not fit either, it ends with an ellipsis
+/// shortens them. If the summaries do not fit either, it ends with an ellipsis
 /// after the last whole row.
 pub(crate) fn tooltip(rows: &[Row], capacity: usize) -> String {
-    let full = join(rows, |row| &row.status);
-    if width(&full) <= capacity {
-        return full;
-    }
-    let short = join(rows, |row| &row.summary);
-    if width(&short) <= capacity {
-        return short;
+    let texts: [fn(&Row) -> &str; 3] = [|row| &row.status, |row| &row.brief, |row| &row.summary];
+    for text in texts {
+        let joined = join(rows, text);
+        if width(&joined) <= capacity {
+            return joined;
+        }
     }
     (0..rows.len())
         .rev()
@@ -107,11 +123,12 @@ fn width(text: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::battery::{Charge, Level, Percentage, Power};
+    use crate::battery::{Charge, Level, Percentage};
     use crate::drivers::by_key;
+    use crate::history::History;
 
     fn lines(key: &str, reading: &Reading) -> Vec<(String, String)> {
-        rows(by_key(key).unwrap(), reading)
+        rows(by_key(key).unwrap(), reading, None)
             .into_iter()
             .map(|row| (row.name, row.status))
             .collect()
@@ -179,6 +196,31 @@ mod tests {
     }
 
     #[test]
+    fn the_time_left_comes_last() {
+        let device = by_key("viper-v3-pro").unwrap();
+        let history = History::parse("viper-v3-pro 36000 10 600 10");
+        let texts = |power| {
+            let reading = Reading::Scanned(vec![unit(Connection::Wireless, charged(60, power))]);
+            let row = rows(device, &reading, history.time_left(device, &reading)).remove(0);
+            (row.status, row.brief)
+        };
+        assert_eq!(
+            texts(Power::NotCharging),
+            (
+                "Wireless · 60% · Not charging · est. 60h left".into(),
+                "60% · est. 60h left".into()
+            )
+        );
+        assert_eq!(
+            texts(Power::Charging),
+            (
+                "Wireless · 60% · Charging · est. 40m left".into(),
+                "60% · Charging · est. 40m left".into()
+            )
+        );
+    }
+
+    #[test]
     fn a_model_without_units_says_why() {
         for (reading, message) in [
             (Reading::Checking, "Checking…"),
@@ -198,6 +240,7 @@ mod tests {
             name: String::new(),
             short_name: "🎮".into(),
             status: "USB · 55%".into(),
+            brief: "55% · 1h".into(),
             summary: "55%".into(),
             battery: None,
         };
@@ -206,7 +249,11 @@ mod tests {
             tooltip(&rows, 41),
             "🎮: USB · 55%\n🎮: USB · 55%\n🎮: USB · 55%"
         );
-        assert_eq!(tooltip(&rows, 40), "🎮: 55%\n🎮: 55%\n🎮: 55%");
+        assert_eq!(
+            tooltip(&rows, 40),
+            "🎮: 55% · 1h\n🎮: 55% · 1h\n🎮: 55% · 1h"
+        );
+        assert_eq!(tooltip(&rows, 37), "🎮: 55%\n🎮: 55%\n🎮: 55%");
         assert_eq!(tooltip(&rows, 17), "🎮: 55%\n🎮: 55%\n…");
         assert_eq!(tooltip(&rows, 16), "🎮: 55%\n…");
         assert_eq!(tooltip(&rows, 1), "…");

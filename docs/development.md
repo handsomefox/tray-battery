@@ -21,18 +21,19 @@ cargo xwin clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -
 
 ## Check the app without hardware
 
-In PowerShell, start a debug build with simulated readings. It doesn't read or change your settings file, and release builds ignore the variable.
+In PowerShell, start a debug build with simulated readings. It doesn't read or change your files, and release builds ignore the variable.
 
 ```powershell
 $env:TRAY_BATTERY_DEMO = '1'
 cargo run --locked -p battery-app
 ```
 
-1. Open the menu and check that it lists three **Sony DualSense** controllers.
-2. Switch the headset to **Tooltip only** and check that its row leaves the icon.
-3. Fill all five rows and check that **Icon and tooltip** is unavailable for other models.
-4. Switch Windows between light and dark mode. Check the icon and the menu in both.
-5. Choose **Exit**, and run `Remove-Item Env:TRAY_BATTERY_DEMO`.
+1. Check that a low battery alert for the mouse appears.
+2. Open the menu and check that it lists three **Sony DualSense** controllers, and that the headset and the mouse show the time left.
+3. Switch the headset to **Tooltip only** and check that its row leaves the icon.
+4. Fill all five rows and check that **Icon and tooltip** is unavailable for other models.
+5. Switch Windows between light and dark mode. Check the icon and the menu in both.
+6. Choose **Exit**, and run `Remove-Item Env:TRAY_BATTERY_DEMO`.
 
 Then start the app without the variable. Check that a second launch adds no second icon, and that a remembered device reads **Not detected** while it is unplugged.
 

@@ -37,7 +37,23 @@ When two devices share a model, the menu and tooltip add numbers to their names,
 
 Windows can list several interfaces for one device. Tray Battery groups readings by Windows device container and prefers USB within each group. For PlayStation controllers, Tray Battery matches the USB serial report to the Bluetooth address. If Windows supplies neither a shared container nor a matching address, the device can appear twice.
 
-Windows limits the tooltip to 127 characters. Tray Battery shortens the readings first. An ellipsis means the menu has more readings.
+Windows limits the tooltip to 127 characters. If the readings don't fit, Tray Battery leaves out the connection and most power states, and then the time estimates. An ellipsis means the menu has more readings.
+
+## Time estimates
+
+Tray Battery measures how long each percentage point takes, and multiplies that by the points that are left. Draining and charging have separate speeds. An estimate appears after three measured points. The first change only starts the measurement, so that takes four points of use. PlayStation controllers report in steps of ten points, so their estimate appears after the second step.
+
+Newer measurements count more than older ones, so the estimate follows a battery that ages. Charging slows down near 100%, and the estimate doesn't account for that.
+
+These devices have no estimate:
+
+- Controllers that report only a level, such as **Low**.
+- Two or more connected devices of the same model. Tray Battery can't tell which reading belongs to which device from one check to the next.
+- Devices on a USB cable that don't say that they charge, such as the Cloud III.
+
+## Low battery alerts
+
+An alert appears when a device on battery power reports 20% or less, or the XInput level **Empty**. Each model gets one alert, and then none until you charge the device or its reading is back at 30% or **Medium**. If a device is **Off**, it gets no alert.
 
 ## Xbox controllers
 

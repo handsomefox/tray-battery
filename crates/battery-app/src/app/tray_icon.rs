@@ -5,8 +5,8 @@ use std::ptr::null;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-    Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, LoadImageW, SM_CXSMICON,
@@ -57,17 +57,22 @@ impl TrayIcon {
         data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         data.uCallbackMessage = window::ICON_CLICKED;
         data.hIcon = handle;
-        for (unit, character) in data.szTip[..MAX_TOOLTIP]
-            .iter_mut()
-            .zip(tooltip.encode_utf16())
-        {
-            *unit = character;
-        }
+        copy_text(&mut data.szTip, tooltip);
         // Explorer forgets the icon when it restarts, and may not take it yet
         // at sign-in. The next scan tries again.
         if !notify(NIM_MODIFY, &data) {
             notify(NIM_ADD, &data);
         }
+    }
+
+    /// Shows a notification, which Windows also keeps in its list.
+    pub(super) fn alert(&self, title: &str, text: &str) {
+        let mut data = self.data();
+        data.uFlags = NIF_INFO;
+        data.dwInfoFlags = NIIF_WARNING;
+        copy_text(&mut data.szInfoTitle, title);
+        copy_text(&mut data.szInfo, text);
+        notify(NIM_MODIFY, &data);
     }
 
     pub(super) fn remove(&self) {
@@ -81,6 +86,13 @@ impl TrayIcon {
             uID: 1,
             ..NOTIFYICONDATAW::default()
         }
+    }
+}
+
+/// Cuts the text if it does not fit, and keeps the NUL at the end.
+fn copy_text<const SIZE: usize>(field: &mut [u16; SIZE], text: &str) {
+    for (unit, character) in field[..SIZE - 1].iter_mut().zip(text.encode_utf16()) {
+        *unit = character;
     }
 }
 
@@ -104,7 +116,7 @@ fn app_icon() -> HICON {
 }
 
 fn notify(message: u32, data: &NOTIFYICONDATAW) -> bool {
-    // SAFETY: `data` has its size set, its tooltip ends with NUL, and its icon
-    // is alive. Windows copies the icon.
+    // SAFETY: `data` has its size set, its texts end with NUL, and its icon is
+    // alive. Windows copies the icon.
     unsafe { Shell_NotifyIconW(message, &raw const *data) != 0 }
 }

@@ -19,6 +19,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::io;
 use std::rc::Rc;
+use std::time::Instant;
 
 use windows_sys::Win32::Foundation::{LPARAM, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -36,8 +37,9 @@ use window::{Waker, Window};
 use crate::battery::Battery;
 use crate::drawing::meter::{self, Frame};
 use crate::drivers::{self, Device};
+use crate::history::History;
 use crate::labels::{self, Row};
-use crate::reading::Reading;
+use crate::reading::{Reading, Unit};
 use crate::settings::Settings;
 
 /// Names the instance lock, the startup entry, and the settings folder.
@@ -52,13 +54,13 @@ thread_local! {
 /// Shows the icon and returns when the user exits.
 pub(crate) fn run() -> io::Result<()> {
     let window = Window::create()?;
-    let (storage, settings) = Storage::open();
+    let (storage, settings, history) = Storage::open();
     let app = Rc::new(App {
         icon: TrayIcon::new(window),
         monitor: Monitor::start(Waker::new(window, window::SCANNED))?,
         updates: Updates::new(Waker::new(window, window::UPDATE_PROGRESS)),
         storage,
-        state: RefCell::new(State::new(settings)),
+        state: RefCell::new(State::new(settings, history)),
         window,
     });
     APP.with(|cell| cell.set(Rc::clone(&app)).ok());
@@ -115,15 +117,24 @@ struct App {
 
 struct State {
     settings: Settings,
+    history: History,
     readings: Readings,
     frame: Frame,
     is_menu_open: bool,
 }
 
+/// A notification about a low battery.
+#[derive(Debug, PartialEq, Eq)]
+struct Alert {
+    title: String,
+    text: String,
+}
+
 impl State {
-    fn new(settings: Settings) -> Self {
+    fn new(settings: Settings, history: History) -> Self {
         Self {
             settings,
+            history,
             readings: Readings::new(),
             frame: Frame::default(),
             is_menu_open: false,
@@ -135,17 +146,57 @@ impl State {
     }
 
     /// Takes the results of a scan and remembers the devices that it found.
-    /// Returns whether one of them is new.
-    fn update(&mut self, readings: Readings) -> bool {
+    fn update(&mut self, readings: Readings) {
         self.readings = readings;
         // A map has no order. The catalog does.
-        drivers::catalog().fold(false, |found, device| {
-            let is_there = self
-                .readings
-                .get(device)
-                .is_some_and(Reading::found_battery_device);
-            (is_there && self.settings.remember(device)) || found
-        })
+        for device in drivers::catalog() {
+            if self.reading(device).found_battery_device() {
+                self.settings.remember(device);
+            }
+        }
+    }
+
+    /// Learns from the last scan. Returns whether there is something to save.
+    fn learn(&mut self, now: Instant) -> bool {
+        if !self.settings.estimates {
+            return false;
+        }
+        let mut is_changed = false;
+        for (device, reading) in &self.readings {
+            is_changed |= self.history.observe(device, reading, now);
+        }
+        is_changed
+    }
+
+    /// Returns an alert for each battery that got low since it was charged.
+    fn new_alerts(&mut self) -> Vec<Alert> {
+        let shown: Vec<_> = self.settings.shown().collect();
+        let mut alerts = Vec::new();
+        for device in shown {
+            let reading = self.reading(device);
+            if let Some(position) = reading.units().iter().position(Unit::is_low) {
+                if self.settings.set_low(device, true) && self.settings.alerts {
+                    let row = self.rows(device).swap_remove(position);
+                    alerts.push(Alert {
+                        title: format!("{}: low battery", row.name),
+                        text: row.brief,
+                    });
+                }
+            } else if reading.is_recharged() {
+                self.settings.set_low(device, false);
+            }
+        }
+        alerts
+    }
+
+    fn rows(&self, device: &Device) -> Vec<Row> {
+        let reading = self.reading(device);
+        let time_left = if self.settings.estimates {
+            self.history.time_left(device, reading)
+        } else {
+            None
+        };
+        labels::rows(device, reading, time_left)
     }
 
     fn meter_rows(&self) -> Vec<Option<Battery>> {
@@ -163,9 +214,8 @@ impl State {
         let rows: Vec<Row> = self
             .settings
             .shown()
-            .map(|device| (device, self.reading(device)))
-            .filter(|(_, reading)| !reading.is_not_detected())
-            .flat_map(|(device, reading)| labels::rows(device, reading))
+            .filter(|device| !self.reading(device).is_not_detected())
+            .flat_map(|device| self.rows(device))
             .collect();
         if rows.is_empty() {
             return "Tray Battery: no devices found".to_owned();
@@ -183,13 +233,24 @@ impl App {
         let Some(readings) = self.monitor.latest() else {
             return;
         };
-        let found_new = self.state.borrow_mut().update(readings);
-        if found_new {
-            // If this fails, the next scan finds the device again. The user did
-            // nothing that needs an answer.
-            let _ = self.storage.save(&self.state.borrow().settings);
+        let mut state = self.state.borrow_mut();
+        let old_settings = state.settings.clone();
+        state.update(readings);
+        let has_learned = state.learn(Instant::now());
+        let alerts = state.new_alerts();
+        // If these fail, the app still has everything in memory. The user did
+        // nothing that needs an answer.
+        if state.settings != old_settings {
+            let _ = self.storage.save(&state.settings);
         }
+        if has_learned {
+            let _ = self.storage.save_history(&state.history);
+        }
+        drop(state);
         self.refresh_icon();
+        for alert in alerts {
+            self.icon.alert(&alert.title, &alert.text);
+        }
     }
 
     /// Redraws the icon, and starts or stops its animation.
@@ -233,8 +294,7 @@ impl App {
         let menu = {
             let state = self.state.borrow();
             Menu::new(&Contents {
-                settings: &state.settings,
-                readings: &state.readings,
+                state: &state,
                 starts_with_windows: autostart::is_on(),
                 update_progress: self.updates.progress(),
             })
@@ -253,12 +313,28 @@ impl App {
             Action::SetVisibility(device, visibility) => {
                 self.change_settings(|settings| settings.set(device, visibility));
             }
-            Action::Forget(device) => self.change_settings(|settings| settings.forget(device)),
+            Action::Forget(device) => self.forget(device),
+            Action::ToggleEstimates => {
+                self.change_settings(|settings| settings.estimates = !settings.estimates);
+            }
+            Action::ToggleAlerts => {
+                self.change_settings(|settings| settings.alerts = !settings.alerts);
+            }
             Action::ToggleEnhancedReports => self.toggle_enhanced_reports(),
             Action::ToggleAutostart => autostart::toggle(),
             Action::ShowSupportedDevices => window::open_url(SUPPORTED_DEVICES),
             Action::CheckForUpdates => self.updates.check(),
             Action::Exit => window::quit(),
+        }
+    }
+
+    fn forget(&self, device: &'static Device) {
+        self.change_settings(|settings| settings.forget(device));
+        let mut state = self.state.borrow_mut();
+        // The device is still there if the settings could not be saved.
+        if state.settings.visibility(device).is_none() {
+            state.history.forget(device);
+            let _ = self.storage.save_history(&state.history);
         }
     }
 
@@ -337,9 +413,18 @@ mod tests {
         }])
     }
 
+    fn mouse(percent: u8, power: Power) -> Readings {
+        let unit = Unit {
+            player: None,
+            connection: Connection::Wireless,
+            status: Status::Battery(battery(percent, power)),
+        };
+        Readings::from([(device("viper-v3-pro"), Reading::Scanned(vec![unit]))])
+    }
+
     #[test]
     fn found_devices_appear_where_their_kind_belongs() {
-        let mut state = State::new(Settings::default());
+        let mut state = State::new(Settings::default(), History::default());
         let headset = battery(86, Power::NotCharging);
         let controller = battery(35, Power::Charging);
         let readings = || {
@@ -350,8 +435,8 @@ mod tests {
                 (device("xinput"), scanned(Status::NoBatteryData)),
             ])
         };
-        assert!(state.update(readings()));
-        assert!(!state.update(readings()));
+        state.update(readings());
+        state.update(readings());
         assert_eq!(
             state.settings.to_text(),
             "inzone-h9-ii\ntooltip:dualsense\n"
@@ -365,7 +450,10 @@ mod tests {
 
     #[test]
     fn an_unplugged_device_keeps_its_row_but_leaves_the_tooltip() {
-        let mut state = State::new(Settings::parse("inzone-h9-ii\nviper-v3-pro"));
+        let mut state = State::new(
+            Settings::parse("inzone-h9-ii\nviper-v3-pro"),
+            History::default(),
+        );
         let mouse = battery(65, Power::NotCharging);
         state.update(Readings::from([
             (device("inzone-h9-ii"), Reading::Scanned(Vec::new())),
@@ -385,9 +473,45 @@ mod tests {
 
     #[test]
     fn a_device_that_is_off_is_not_drawn() {
-        let mut state = State::new(Settings::parse("inzone-h9-ii\nviper-v3-pro"));
+        let mut state = State::new(
+            Settings::parse("inzone-h9-ii\nviper-v3-pro"),
+            History::default(),
+        );
         state.settings.set(device("inzone-h9-ii"), Visibility::Off);
         assert_eq!(state.meter_rows(), [None]);
         assert_eq!(state.tooltip(), "Viper: Checking…");
+    }
+
+    #[test]
+    fn a_low_battery_gets_one_alert_until_it_is_charged() {
+        let history = History::parse("viper-v3-pro 36000 10 0 0");
+        let mut state = State::new(Settings::default(), history);
+        let mut alerts = |percent, power| {
+            state.update(mouse(percent, power));
+            state.new_alerts()
+        };
+        assert_eq!(alerts(21, Power::NotCharging), []);
+        assert_eq!(
+            alerts(20, Power::NotCharging),
+            [Alert {
+                title: "Razer Viper V3 Pro: low battery".into(),
+                text: "20% · est. 20h left".into(),
+            }]
+        );
+        assert_eq!(alerts(21, Power::NotCharging), []);
+        assert_eq!(alerts(19, Power::NotCharging), []);
+        assert_eq!(alerts(19, Power::Charging), []);
+        assert_eq!(alerts(19, Power::NotCharging).len(), 1);
+    }
+
+    #[test]
+    fn estimates_and_alerts_can_be_turned_off() {
+        let settings = Settings::parse("viper-v3-pro\nestimates:off\nalerts:off");
+        let history = History::parse("viper-v3-pro 36000 10 0 0");
+        let mut state = State::new(settings, history);
+        state.update(mouse(10, Power::NotCharging));
+        assert!(!state.learn(Instant::now()));
+        assert_eq!(state.new_alerts(), []);
+        assert_eq!(state.tooltip(), "Viper: Wireless · 10% · Not charging");
     }
 }

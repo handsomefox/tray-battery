@@ -17,6 +17,8 @@ Keep this a small native Windows tray app in one crate. Before you add a layer, 
 - Keep Bluetooth scans passive by default. Request enhanced reports only from a standard DualSense that is not **Off**, and only after the user opts in under **Settings**.
 - Remember a device when a scan first finds it. Headsets and mice start on the icon, and controllers start in the tooltip. Off stops polling. The tooltip skips undetected devices, and the menu keeps them.
 - List each connected unit separately. Append ` (#1)`, ` (#2)` and so on only when a model has several. Use Windows player slots for Xbox when available, and scan order otherwise.
+- Estimates come from two rates per model in `history.txt`, one for draining and one for filling. Measure only steps that the app watched from start to end, so that hours switched off never count. Do not store when a device was used. Skip XInput levels and models with several connected units.
+- Show one low battery alert per discharge. `devices.txt` remembers it in a `low:` line, so a restart does not repeat it.
 - The meter has one row per model on the icon, at most five, with the model's lowest reading. Its colors go from green through yellow and orange to red. Animate only confirmed charging below full, and keep the bolt when Windows animations are off. A cable alone does not prove charging.
 - `app.manifest` asks for version 6 of the common controls, unlike the other apps, because the dialogs need `TaskDialogIndirect`. In `app.rc`, the manifest's type must be the number 24. With the name `RT_MANIFEST`, the build succeeds and Windows ignores the manifest.
 

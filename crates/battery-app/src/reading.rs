@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::battery::Battery;
+use crate::battery::{Battery, Charge, Level, Power};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Connection {
@@ -63,6 +63,53 @@ pub(crate) struct Unit {
     pub(crate) status: Status,
 }
 
+/// Which way a charge goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Trend {
+    Draining,
+    Filling,
+}
+
+impl Unit {
+    /// Returns `None` while the battery does neither, or if nobody can tell.
+    pub(crate) fn trend(&self) -> Option<Trend> {
+        let battery = self.status.battery()?;
+        match battery.power {
+            Some(Power::Charging) => battery.is_filling().then_some(Trend::Filling),
+            Some(Power::Full | Power::CableConnected) => None,
+            Some(Power::OnBattery | Power::NotCharging) | None => {
+                let has_cable = matches!(self.connection, Connection::Usb | Connection::Wired);
+                (!has_cable).then_some(Trend::Draining)
+            }
+        }
+    }
+
+    /// Whether the battery needs a charger soon. The meter is red then.
+    pub(crate) fn is_low(&self) -> bool {
+        self.trend() == Some(Trend::Draining)
+            && self
+                .status
+                .battery()
+                .is_some_and(|battery| battery.charge.level() == Level::Empty)
+    }
+
+    /// Whether someone charged the battery since it was low. Readings that
+    /// wobble around the limit do not count.
+    fn is_recharged(&self) -> bool {
+        const CLEARLY_ABOVE_LOW: u8 = 30;
+        self.trend() == Some(Trend::Filling)
+            || self
+                .status
+                .battery()
+                .is_some_and(|battery| match battery.charge {
+                    Charge::Exact(percent) | Charge::Estimate(percent) => {
+                        percent.get() >= CLEARLY_ABOVE_LOW
+                    }
+                    Charge::Coarse(level) => level >= Level::Medium,
+                })
+    }
+}
+
 /// Every unit of one model, or why there is no list yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Reading {
@@ -103,6 +150,11 @@ impl Reading {
             .min_by_key(|battery| (battery.charge.level(), battery.charge.percentage()))
     }
 
+    /// Whether there are units, and none of them still needs a charger.
+    pub(crate) fn is_recharged(&self) -> bool {
+        !self.units().is_empty() && self.units().iter().all(Unit::is_recharged)
+    }
+
     /// Whether a controller answered over Bluetooth with its battery level.
     /// For a `PlayStation` controller, only an enhanced report holds one.
     pub(crate) fn has_bluetooth_battery(&self) -> bool {
@@ -115,7 +167,7 @@ impl Reading {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::battery::{Charge, Level, Percentage};
+    use crate::battery::Percentage;
 
     fn unit(connection: Connection, charge: Option<Charge>) -> Unit {
         Unit {
@@ -149,6 +201,45 @@ mod tests {
         ] {
             assert_eq!(empty.lowest(), None);
         }
+    }
+
+    #[test]
+    fn a_cable_is_not_use() {
+        let trend = |connection, power| {
+            Unit {
+                player: None,
+                connection,
+                status: Status::Battery(Battery {
+                    charge: Charge::Exact(Percentage::FULL),
+                    power,
+                }),
+            }
+            .trend()
+        };
+        assert_eq!(trend(Connection::Usb, Some(Power::NotCharging)), None);
+        assert_eq!(
+            trend(Connection::Wireless, Some(Power::CableConnected)),
+            None
+        );
+        // Full, although it still says that it charges.
+        assert_eq!(trend(Connection::Wireless, Some(Power::Charging)), None);
+        assert_eq!(trend(Connection::Bluetooth, None), Some(Trend::Draining));
+    }
+
+    #[test]
+    fn a_low_battery_is_recharged_only_well_above_the_limit() {
+        let state = |charge| {
+            let unit = unit(Connection::Wireless, charge);
+            (unit.is_low(), unit.is_recharged())
+        };
+        assert_eq!(state(exact(20)), (true, false));
+        assert_eq!(state(exact(21)), (false, false));
+        assert_eq!(state(exact(30)), (false, true));
+        assert_eq!(state(Some(Charge::Coarse(Level::Empty))), (true, false));
+        assert_eq!(state(Some(Charge::Coarse(Level::Low))), (false, false));
+        assert_eq!(state(Some(Charge::Coarse(Level::Medium))), (false, true));
+        assert_eq!(state(None), (false, false));
+        assert!(!Reading::Scanned(Vec::new()).is_recharged());
     }
 
     #[test]

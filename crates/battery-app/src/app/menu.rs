@@ -11,7 +11,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL,
 };
 
-use super::Readings;
+use super::State;
 use super::appearance::{self, Setting};
 use super::gdi::Bitmap;
 use super::tray_icon;
@@ -19,8 +19,6 @@ use super::window::Window;
 use crate::battery::Battery;
 use crate::drawing::{Theme, symbol};
 use crate::drivers::Device;
-use crate::labels;
-use crate::reading::Reading;
 use crate::settings::{Settings, Visibility};
 
 #[derive(Clone, Copy)]
@@ -28,6 +26,8 @@ pub(super) enum Action {
     Refresh,
     SetVisibility(&'static Device, Visibility),
     Forget(&'static Device),
+    ToggleEstimates,
+    ToggleAlerts,
     ToggleEnhancedReports,
     ToggleAutostart,
     ShowSupportedDevices,
@@ -37,8 +37,7 @@ pub(super) enum Action {
 
 /// What the menu depends on.
 pub(super) struct Contents<'a> {
-    pub(super) settings: &'a Settings,
-    pub(super) readings: &'a Readings,
+    pub(super) state: &'a State,
     pub(super) starts_with_windows: bool,
     /// What an update that runs right now is doing.
     pub(super) update_progress: Option<&'static str>,
@@ -78,14 +77,14 @@ impl Menu {
     }
 
     fn add_devices(&mut self, contents: &Contents) {
-        let settings = contents.settings;
+        let settings = &contents.state.settings;
         let mut is_empty = true;
         for device in settings.shown() {
-            let reading = contents.readings.get(device).unwrap_or(&Reading::Checking);
-            for row in labels::rows(device, reading) {
+            let is_gone = contents.state.reading(device).is_not_detected();
+            for row in contents.state.rows(device) {
                 let submenu = submenu(self.root, &format!("{}\t{}", row.name, row.status));
                 self.draw_symbol(self.root, row.battery);
-                self.add_choices(submenu, settings, device, reading.is_not_detected());
+                self.add_choices(submenu, settings, device, is_gone);
                 is_empty = false;
             }
         }
@@ -150,8 +149,20 @@ impl Menu {
         );
         self.add_choice(
             settings,
+            "Battery &estimates",
+            contents.state.settings.estimates,
+            Action::ToggleEstimates,
+        );
+        self.add_choice(
+            settings,
+            "&Low battery alerts",
+            contents.state.settings.alerts,
+            Action::ToggleAlerts,
+        );
+        self.add_choice(
+            settings,
             "Enhanced &DualSense Bluetooth reports",
-            contents.settings.enhanced_reports,
+            contents.state.settings.enhanced_reports,
             Action::ToggleEnhancedReports,
         );
         if let Some(progress) = contents.update_progress {

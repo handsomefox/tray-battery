@@ -1,10 +1,11 @@
 //! Simulated readings for a debug build with `TRAY_BATTERY_DEMO=1`, to check
-//! the icon, the menu, and the tooltip without hardware.
+//! the icon, the menu, the tooltip, and the alerts without hardware.
 
 use super::Readings;
 use crate::battery::{Battery, Charge, Level, Percentage, Power};
 use crate::drivers::Device;
 use crate::drivers::microsoft::xbox::{self, Slot};
+use crate::history::History;
 use crate::reading::{Connection, Reading, Status, Unit};
 
 pub(super) fn is_on() -> bool {
@@ -18,12 +19,16 @@ pub(super) fn readings(devices: &[&'static Device]) -> Readings {
         .collect()
 }
 
+pub(super) fn history() -> History {
+    History::parse("inzone-h9-ii 90000 80 3600 40\nviper-v3-pro 240000 70 0 0")
+}
+
 fn units(key: &str) -> Vec<Unit> {
     use Connection::{Bluetooth, Usb, Wireless};
     match key {
         "inzone-h9-ii" => vec![unit(Wireless, exact(86), Power::Charging)],
-        "viper-v3-pro" => vec![unit(Wireless, exact(62), Power::NotCharging)],
-        "cloud-iii-wireless" => vec![unit(Wireless, exact(18), Power::CableConnected)],
+        "viper-v3-pro" => vec![unit(Wireless, exact(18), Power::NotCharging)],
+        "cloud-iii-wireless" => vec![unit(Wireless, exact(62), Power::CableConnected)],
         "xinput" => xbox::units(
             [
                 Slot::Wireless(Level::Low),

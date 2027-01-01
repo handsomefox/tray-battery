@@ -4,7 +4,8 @@
 //! a device keeps its place while it is unplugged. The file has a line for each
 //! remembered model, in display order: its key for a meter row, or the key
 //! after `tooltip:` or `off:`. The line `enhanced:dualsense` allows enhanced
-//! Bluetooth reports.
+//! Bluetooth reports. `estimates:off` and `alerts:off` turn those off. A key
+//! after `low:` is a model whose low battery the user already knows about.
 
 use std::fmt;
 
@@ -14,6 +15,9 @@ use crate::drivers::{Device, by_key};
 const TOOLTIP_PREFIX: &str = "tooltip:";
 const OFF_PREFIX: &str = "off:";
 const ENHANCED_REPORTS: &str = "enhanced:dualsense";
+const NO_ESTIMATES: &str = "estimates:off";
+const NO_ALERTS: &str = "alerts:off";
+const LOW_PREFIX: &str = "low:";
 
 /// Where a model's readings show up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,12 +43,31 @@ impl fmt::Display for Visibility {
 }
 
 /// The remembered models. At most [`MAX_ROWS`] of them are on the icon.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Settings {
     devices: Vec<(&'static Device, Visibility)>,
     /// Whether the user allowed switching a `DualSense` to enhanced Bluetooth
     /// reports.
     pub(crate) enhanced_reports: bool,
+    /// Whether to learn how long each battery lasts, and show the time left.
+    pub(crate) estimates: bool,
+    /// Whether to show a notification when a battery gets low.
+    pub(crate) alerts: bool,
+    /// The models with a low battery that had their alert. This is saved, so
+    /// that a restart does not repeat the alert.
+    low: Vec<&'static Device>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            devices: Vec::new(),
+            enhanced_reports: false,
+            estimates: true,
+            alerts: true,
+            low: Vec::new(),
+        }
+    }
 }
 
 impl Settings {
@@ -52,22 +75,33 @@ impl Settings {
     pub(crate) fn parse(text: &str) -> Self {
         let mut settings = Self::default();
         for line in text.lines() {
-            if line == ENHANCED_REPORTS {
-                settings.enhanced_reports = true;
-                continue;
-            }
-            let (key, visibility) = if let Some(key) = line.strip_prefix(TOOLTIP_PREFIX) {
-                (key, Visibility::TooltipOnly)
-            } else if let Some(key) = line.strip_prefix(OFF_PREFIX) {
-                (key, Visibility::Off)
-            } else {
-                (line, Visibility::IconAndTooltip)
-            };
-            if let Some(device) = by_key(key) {
-                settings.add(device, visibility);
+            match line {
+                ENHANCED_REPORTS => settings.enhanced_reports = true,
+                NO_ESTIMATES => settings.estimates = false,
+                NO_ALERTS => settings.alerts = false,
+                _ => settings.parse_device(line),
             }
         }
         settings
+    }
+
+    fn parse_device(&mut self, line: &str) {
+        if let Some(key) = line.strip_prefix(LOW_PREFIX) {
+            if let Some(device) = by_key(key) {
+                self.set_low(device, true);
+            }
+            return;
+        }
+        let (key, visibility) = if let Some(key) = line.strip_prefix(TOOLTIP_PREFIX) {
+            (key, Visibility::TooltipOnly)
+        } else if let Some(key) = line.strip_prefix(OFF_PREFIX) {
+            (key, Visibility::Off)
+        } else {
+            (line, Visibility::IconAndTooltip)
+        };
+        if let Some(device) = by_key(key) {
+            self.add(device, visibility);
+        }
     }
 
     /// Returns the text to save, which [`parse`](Self::parse) reads back.
@@ -80,10 +114,19 @@ impl Settings {
             };
             format!("{prefix}{}\n", device.key)
         });
-        let enhanced = self
-            .enhanced_reports
-            .then(|| format!("{ENHANCED_REPORTS}\n"));
-        devices.chain(enhanced).collect()
+        let switches = [
+            (self.enhanced_reports, ENHANCED_REPORTS),
+            (!self.estimates, NO_ESTIMATES),
+            (!self.alerts, NO_ALERTS),
+        ]
+        .into_iter()
+        .filter(|(is_written, _)| *is_written)
+        .map(|(_, line)| format!("{line}\n"));
+        let low = self
+            .low
+            .iter()
+            .map(|device| format!("{LOW_PREFIX}{}\n", device.key));
+        devices.chain(switches).chain(low).collect()
     }
 
     /// The models in the menu and the tooltip, in display order.
@@ -126,6 +169,18 @@ impl Settings {
     /// Forgets a model until a scan finds it again.
     pub(crate) fn forget(&mut self, device: &Device) {
         self.devices.retain(|(known, _)| *known != device);
+        self.low.retain(|known| *known != device);
+    }
+
+    /// Records whether a model has a low battery. Returns whether that is new.
+    pub(crate) fn set_low(&mut self, device: &'static Device, is_low: bool) -> bool {
+        let was_low = self.low.contains(&device);
+        if is_low && !was_low {
+            self.low.push(device);
+        } else if !is_low {
+            self.low.retain(|known| *known != device);
+        }
+        is_low != was_low
     }
 
     /// Changes a remembered model. If the meter has no free row for it, it
@@ -138,6 +193,7 @@ impl Settings {
             }
         }
     }
+
     pub(crate) fn has_free_row(&self, device: &Device) -> bool {
         self.on_icon().filter(|known| *known != device).count() < MAX_ROWS
     }
@@ -173,16 +229,20 @@ mod tests {
         let text = "viper-v3-pro\r\ntooltip:xinput\r\ntooltip:dualsense\r\nenhanced:dualsense";
         let settings = Settings::parse(text);
         assert!(settings.enhanced_reports);
+        assert!(settings.estimates && settings.alerts);
         assert_eq!(settings.shown().count(), 3);
         assert_eq!(settings.on_icon().count(), 1);
     }
 
     #[test]
     fn saved_text_reads_back_in_the_same_order() {
-        let text = "tooltip:dualsense\nviper-v3-pro\noff:xinput\nenhanced:dualsense\n";
-        let settings = Settings::parse(text);
+        let text = "tooltip:dualsense\nviper-v3-pro\noff:xinput\nenhanced:dualsense\n\
+                    estimates:off\nalerts:off\nlow:viper-v3-pro\n";
+        let mut settings = Settings::parse(text);
         assert_eq!(settings.to_text(), text);
         assert_eq!(settings.shown().count(), 2);
+        assert!(!settings.set_low(device("viper-v3-pro"), true));
+        assert!(settings.set_low(device("viper-v3-pro"), false));
     }
 
     #[test]
