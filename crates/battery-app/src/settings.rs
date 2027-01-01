@@ -1,233 +1,225 @@
-//! One visibility choice per catalog entry. The file stores stable keys,
-//! never menu indices. A bare key is the original 0.2/0.3 on-disk format.
-use crate::drivers::{DEVICES, Device};
-use crate::meter::MAX_ROWS;
-use std::io;
-#[cfg(windows)]
-use std::{fs, path::PathBuf};
+//! The user's choices, and the text file that keeps them.
+//!
+//! The app looks for every supported model and remembers the ones it finds, so
+//! a device keeps its place while it is unplugged. The file has a line for each
+//! remembered model, in display order: its key for a meter row, or the key
+//! after `tooltip:` or `off:`. The line `enhanced:dualsense` allows enhanced
+//! Bluetooth reports.
 
+use std::fmt;
+
+use crate::drawing::meter::MAX_ROWS;
+use crate::drivers::{Device, by_key};
+
+const TOOLTIP_PREFIX: &str = "tooltip:";
+const OFF_PREFIX: &str = "off:";
+const ENHANCED_REPORTS: &str = "enhanced:dualsense";
+
+/// Where a model's readings show up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mode {
-    Icon,
-    Tooltip,
+pub(crate) enum Visibility {
+    IconAndTooltip,
+    TooltipOnly,
+    /// Not shown and not read.
     Off,
 }
 
-impl Mode {
-    #[cfg(windows)]
-    pub(crate) const ALL: [Self; 3] = [Self::Icon, Self::Tooltip, Self::Off];
+impl Visibility {
+    pub(crate) const ALL: [Self; 3] = [Self::IconAndTooltip, Self::TooltipOnly, Self::Off];
+}
 
-    #[cfg(windows)]
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Icon => "Icon and tooltip",
-            Self::Tooltip => "Tooltip only",
+impl fmt::Display for Visibility {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::IconAndTooltip => "Icon and tooltip",
+            Self::TooltipOnly => "Tooltip only",
             Self::Off => "Off",
-        }
+        })
     }
 }
 
-const ENHANCED: &str = "enhanced:dualsense";
-const TOOLTIP_PREFIX: &str = "tooltip:";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The remembered models. At most [`MAX_ROWS`] of them are on the icon.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Settings {
-    modes: [Mode; DEVICES.len()],
-    pub(crate) enhanced: bool,
-}
-
-#[cfg(windows)]
-fn directory() -> io::Result<PathBuf> {
-    app_folders::app_data_dir("tray-battery")
-        .ok_or_else(|| io::Error::other("Local application data folder unavailable"))
+    devices: Vec<(&'static Device, Visibility)>,
+    /// Whether the user allowed switching a `DualSense` to enhanced Bluetooth
+    /// reports.
+    pub(crate) enhanced_reports: bool,
 }
 
 impl Settings {
-    fn from_catalog(mode: impl Fn(&Device) -> Mode) -> Self {
-        Self {
-            modes: std::array::from_fn(|i| mode(&DEVICES[i])),
-            enhanced: false,
-        }
-    }
-
-    #[cfg(windows)]
-    pub(crate) fn load() -> io::Result<Self> {
-        match fs::read_to_string(directory()?.join("devices.txt")) {
-            Ok(text) => Self::parse(&text),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(error),
-        }
-    }
-
-    pub(crate) fn parse(data: &str) -> io::Result<Self> {
-        let mut settings = Self::from_catalog(|device| {
-            data.lines()
-                .find_map(|line| {
-                    if line == device.key {
-                        Some(Mode::Icon)
-                    } else if line.strip_prefix(TOOLTIP_PREFIX) == Some(device.key) {
-                        Some(Mode::Tooltip)
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(Mode::Off)
-        });
-        settings.enhanced = data.lines().any(|line| line == ENHANCED);
-        if settings.active().next().is_none() {
-            return Err(io::Error::other("No known device in devices.txt"));
-        }
-        // Preserve monitoring if a hand-edited file requests too many meter rows.
-        for mode in settings
-            .modes
-            .iter_mut()
-            .filter(|m| **m == Mode::Icon)
-            .skip(MAX_ROWS)
-        {
-            *mode = Mode::Tooltip;
-        }
-        Ok(settings)
-    }
-
-    pub(crate) fn entries(&self) -> impl Iterator<Item = (Device, Mode)> {
-        DEVICES.iter().copied().zip(self.modes)
-    }
-
-    pub(crate) fn active(&self) -> impl Iterator<Item = (Device, Mode)> {
-        self.entries().filter(|(_, mode)| *mode != Mode::Off)
-    }
-
-    pub(crate) fn monitored(&self) -> Vec<Device> {
-        self.active().map(|(device, _)| device).collect()
-    }
-
-    pub(crate) fn allows(&self, device: Device, mode: Mode) -> bool {
-        let others = self.active().filter(|(d, _)| d.model != device.model);
-        match mode {
-            Mode::Off => others.count() > 0,
-            Mode::Tooltip => true,
-            Mode::Icon => others.filter(|(_, m)| *m == Mode::Icon).count() < MAX_ROWS,
-        }
-    }
-
-    pub(crate) fn set(&mut self, device: Device, mode: Mode) {
-        if !self.allows(device, mode) {
-            return;
-        }
-        if let Some(index) = DEVICES.iter().position(|other| other.model == device.model) {
-            self.modes[index] = mode;
-        }
-    }
-
-    fn encode(&self) -> String {
-        self.entries()
-            .filter_map(|(d, mode)| match mode {
-                Mode::Tooltip => Some(format!("{TOOLTIP_PREFIX}{}", d.key)),
-                Mode::Icon => Some(d.key.to_owned()),
-                Mode::Off => None,
-            })
-            .chain(self.enhanced.then(|| ENHANCED.to_owned()))
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    #[cfg(windows)]
-    pub(crate) fn save(&self) -> io::Result<()> {
-        let dir = directory()?;
-        fs::create_dir_all(&dir)?;
-        let temp = dir.join("devices.tmp");
-        fs::write(&temp, self.encode())?;
-        fs::rename(temp, dir.join("devices.txt"))
-    }
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self::from_catalog(|d| {
-            if d.default_enabled {
-                Mode::Icon
-            } else {
-                Mode::Off
+    /// Reads the saved text and skips lines that this version does not know.
+    pub(crate) fn parse(text: &str) -> Self {
+        let mut settings = Self::default();
+        for line in text.lines() {
+            if line == ENHANCED_REPORTS {
+                settings.enhanced_reports = true;
+                continue;
             }
-        })
+            let (key, visibility) = if let Some(key) = line.strip_prefix(TOOLTIP_PREFIX) {
+                (key, Visibility::TooltipOnly)
+            } else if let Some(key) = line.strip_prefix(OFF_PREFIX) {
+                (key, Visibility::Off)
+            } else {
+                (line, Visibility::IconAndTooltip)
+            };
+            if let Some(device) = by_key(key) {
+                settings.add(device, visibility);
+            }
+        }
+        settings
+    }
+
+    /// Returns the text to save, which [`parse`](Self::parse) reads back.
+    pub(crate) fn to_text(&self) -> String {
+        let devices = self.devices.iter().map(|(device, visibility)| {
+            let prefix = match visibility {
+                Visibility::IconAndTooltip => "",
+                Visibility::TooltipOnly => TOOLTIP_PREFIX,
+                Visibility::Off => OFF_PREFIX,
+            };
+            format!("{prefix}{}\n", device.key)
+        });
+        let enhanced = self
+            .enhanced_reports
+            .then(|| format!("{ENHANCED_REPORTS}\n"));
+        devices.chain(enhanced).collect()
+    }
+
+    /// The models in the menu and the tooltip, in display order.
+    pub(crate) fn shown(&self) -> impl Iterator<Item = &'static Device> {
+        self.devices_where(|visibility| visibility != Visibility::Off)
+    }
+
+    /// The models with a meter row.
+    pub(crate) fn on_icon(&self) -> impl Iterator<Item = &'static Device> {
+        self.devices_where(|visibility| visibility == Visibility::IconAndTooltip)
+    }
+
+    pub(crate) fn off(&self) -> impl Iterator<Item = &'static Device> {
+        self.devices_where(|visibility| visibility == Visibility::Off)
+    }
+
+    fn devices_where(
+        &self,
+        is_wanted: impl Fn(Visibility) -> bool,
+    ) -> impl Iterator<Item = &'static Device> {
+        self.devices
+            .iter()
+            .filter(move |(_, visibility)| is_wanted(*visibility))
+            .map(|(device, _)| *device)
+    }
+
+    /// Returns `None` for a model that is not remembered.
+    pub(crate) fn visibility(&self, device: &Device) -> Option<Visibility> {
+        self.devices
+            .iter()
+            .find(|(known, _)| *known == device)
+            .map(|(_, visibility)| *visibility)
+    }
+
+    /// Remembers a model that a scan found. Returns whether it is new.
+    pub(crate) fn remember(&mut self, device: &'static Device) -> bool {
+        self.add(device, device.default_visibility())
+    }
+
+    /// Forgets a model until a scan finds it again.
+    pub(crate) fn forget(&mut self, device: &Device) {
+        self.devices.retain(|(known, _)| *known != device);
+    }
+
+    /// Changes a remembered model. If the meter has no free row for it, it
+    /// stays in the tooltip.
+    pub(crate) fn set(&mut self, device: &Device, visibility: Visibility) {
+        let visibility = self.fit(device, visibility);
+        for (known, current) in &mut self.devices {
+            if *known == device {
+                *current = visibility;
+            }
+        }
+    }
+    pub(crate) fn has_free_row(&self, device: &Device) -> bool {
+        self.on_icon().filter(|known| *known != device).count() < MAX_ROWS
+    }
+
+    fn add(&mut self, device: &'static Device, visibility: Visibility) -> bool {
+        let is_new = self.visibility(device).is_none();
+        if is_new {
+            self.devices.push((device, self.fit(device, visibility)));
+        }
+        is_new
+    }
+
+    fn fit(&self, device: &Device, visibility: Visibility) -> Visibility {
+        match visibility {
+            Visibility::IconAndTooltip if !self.has_free_row(device) => Visibility::TooltipOnly,
+            other => other,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn model_ids_and_saved_keys_are_unique() {
-        use std::collections::HashSet;
-        let mut models = HashSet::new();
-        let mut keys = HashSet::new();
-        for device in DEVICES {
-            assert!(models.insert(device.model));
-            assert!(keys.insert(device.key));
-            assert!(!device.key.starts_with(TOOLTIP_PREFIX));
-        }
+    use crate::drivers::catalog;
+
+    fn device(key: &str) -> &'static Device {
+        by_key(key).unwrap()
     }
 
     #[test]
-    fn legacy_files_keep_all_selected_rows() {
-        let settings = Settings::parse("dualsense\r\nxinput\r\n").unwrap();
-        assert_eq!(settings.encode(), "xinput\ndualsense");
-        assert!(settings.active().all(|(_, mode)| mode == Mode::Icon));
-        assert_eq!(Settings::default().active().count(), 3);
-        assert!(Settings::parse("unknown").is_err());
+    fn the_file_format_of_every_release_still_loads() {
+        // 0.2 wrote bare keys, 0.4 added `tooltip:`, and 0.6 `enhanced:`.
+        let text = "viper-v3-pro\r\ntooltip:xinput\r\ntooltip:dualsense\r\nenhanced:dualsense";
+        let settings = Settings::parse(text);
+        assert!(settings.enhanced_reports);
+        assert_eq!(settings.shown().count(), 3);
+        assert_eq!(settings.on_icon().count(), 1);
     }
 
     #[test]
-    fn last_device_can_hide_from_icon_but_cannot_be_disabled() {
-        let mut settings = Settings::parse("viper-v3-pro").unwrap();
-        let mouse = settings.monitored()[0];
-        settings.set(mouse, Mode::Tooltip);
-        settings.set(mouse, Mode::Off);
-        assert_eq!(settings.encode(), "tooltip:viper-v3-pro");
-        assert_eq!(Settings::parse(&settings.encode()).unwrap(), settings);
+    fn saved_text_reads_back_in_the_same_order() {
+        let text = "tooltip:dualsense\nviper-v3-pro\noff:xinput\nenhanced:dualsense\n";
+        let settings = Settings::parse(text);
+        assert_eq!(settings.to_text(), text);
+        assert_eq!(settings.shown().count(), 2);
     }
 
     #[test]
-    fn only_disabled_devices_are_excluded_from_polling() {
-        let mut settings =
-            Settings::parse("inzone-h9-ii\nviper-v3-pro\ntooltip:xinput\ntooltip:dualsense")
-                .unwrap();
-        assert_eq!(settings.monitored().len(), 4);
-        let headset = settings.monitored()[0];
-        settings.set(headset, Mode::Off);
-        assert_eq!(
-            settings.encode(),
-            "viper-v3-pro\ntooltip:xinput\ntooltip:dualsense"
-        );
-        assert_eq!(Settings::parse(&settings.encode()).unwrap(), settings);
+    fn unknown_and_repeated_lines_are_skipped() {
+        let settings = Settings::parse("future-mouse\n\nxinput\noff:xinput\nenhanced:other\n");
+        assert_eq!(settings.to_text(), "xinput\n");
     }
 
     #[test]
-    fn excess_rows_stay_visible_on_hover() {
-        let keys = DEVICES.iter().map(|d| d.key).collect::<Vec<_>>().join("\n");
-        let mut settings = Settings::parse(&keys).unwrap();
-        assert_eq!(settings.active().count(), DEVICES.len());
-        let edge = DEVICES[MAX_ROWS];
-        assert!(!settings.allows(edge, Mode::Icon));
-        settings.set(DEVICES[0], Mode::Tooltip);
-        settings.set(edge, Mode::Icon);
-        assert!(
-            settings
-                .encode()
-                .lines()
-                .any(|line| line == "dualsense-edge")
-        );
-        assert!(settings.encode().contains("tooltip:dualshock-4"));
+    fn a_found_device_starts_where_its_kind_belongs() {
+        let mut settings = Settings::default();
+        assert!(settings.remember(device("dualsense")));
+        assert!(settings.remember(device("inzone-h9-ii")));
+        assert_eq!(settings.to_text(), "tooltip:dualsense\ninzone-h9-ii\n");
+        // A choice survives later scans.
+        settings.set(device("inzone-h9-ii"), Visibility::Off);
+        assert!(!settings.remember(device("inzone-h9-ii")));
+        assert_eq!(settings.to_text(), "tooltip:dualsense\noff:inzone-h9-ii\n");
+        settings.forget(device("inzone-h9-ii"));
+        assert!(settings.remember(device("inzone-h9-ii")));
     }
 
     #[test]
-    fn enhanced_reports_require_explicit_opt_in() {
-        let mut settings = Settings::parse("tooltip:dualsense").unwrap();
-        assert!(!settings.enhanced);
-        settings.enhanced = true;
-        assert_eq!(Settings::parse(&settings.encode()).unwrap(), settings);
-        settings.enhanced = false;
-        assert_eq!(settings.encode(), "tooltip:dualsense");
-        assert!(!Settings::default().enhanced);
+    fn a_full_meter_sends_the_rest_to_the_tooltip() {
+        let every_key: Vec<_> = catalog().map(|device| device.key).collect();
+        let mut settings = Settings::parse(&every_key.join("\n"));
+        assert_eq!(settings.on_icon().count(), MAX_ROWS);
+        assert_eq!(settings.shown().count(), catalog().count());
+
+        let last = settings.shown().last().unwrap();
+        let first = settings.shown().next().unwrap();
+        settings.set(last, Visibility::IconAndTooltip);
+        assert_eq!(settings.visibility(last), Some(Visibility::TooltipOnly));
+        // A model that already has a row can keep it.
+        assert!(settings.has_free_row(first));
+        settings.set(first, Visibility::TooltipOnly);
+        settings.set(last, Visibility::IconAndTooltip);
+        assert_eq!(settings.visibility(last), Some(Visibility::IconAndTooltip));
     }
 }

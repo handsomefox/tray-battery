@@ -1,39 +1,52 @@
+//! Tray Battery: the battery levels of headsets, mice, and controllers in one
+//! Windows tray icon.
+//!
+//! Each supported model has a driver in [`drivers`]. [`scan`] runs the drivers
+//! and returns a [`reading`] for each model. [`labels`] and [`drawing`] turn the
+//! readings into the menu, the tooltip, and the icon. Only [`platform`] and
+//! [`app`] call Windows, so the tests for the rest also run on Linux.
+
 #![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "only the Windows modules use the rest")
+)]
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
+mod app;
+mod battery;
+mod drawing;
 mod drivers;
-#[cfg(windows)]
 mod hid;
-#[cfg(any(windows, test))]
-mod meter;
-#[cfg(any(windows, test))]
-mod monitor;
-#[cfg(any(windows, test))]
-mod presentation;
-#[cfg(any(windows, test))]
+mod labels;
+#[cfg(windows)]
+mod platform;
+mod reading;
+mod scan;
 mod settings;
-#[cfg(windows)]
-mod startup;
-#[cfg(windows)]
-mod tray;
-#[cfg(windows)]
-mod updates;
 
 #[cfg(windows)]
-fn main() -> std::io::Result<()> {
-    let instance = app_instance::acquire("tray-battery");
+fn main() {
+    // Without the lock, run anyway. A second icon is better than none.
+    let instance = app_instance::acquire(app::ID);
     if matches!(instance, Ok(app_instance::Instance::Secondary)) {
-        return Ok(());
+        return;
     }
-    tray::run()?;
-    app_update::restart_if_requested().inspect_err(|error| {
-        tray::alert(&format!(
-            "Update installed. Please reopen Tray Battery.\n\n{error}"
-        ));
-    })
+    if let Err(error) = app::run() {
+        app::dialog::error("Tray Battery could not start", &error.to_string());
+        return;
+    }
+    // An updated copy waits for the lock, so release it first.
+    drop(instance);
+    if let Err(error) = app_update::restart_if_requested() {
+        app::dialog::error(
+            "The update is installed",
+            &format!("Start Tray Battery again to use it. It could not restart itself: {error}"),
+        );
+    }
 }
 
 #[cfg(not(windows))]
 fn main() {
-    panic!("Tray Battery requires Windows");
+    panic!("Tray Battery runs only on Windows");
 }

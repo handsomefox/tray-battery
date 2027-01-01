@@ -3,7 +3,7 @@
 [![CI](https://github.com/handsomefox/tray-battery/actions/workflows/ci.yml/badge.svg)](https://github.com/handsomefox/tray-battery/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Tray Battery shows the battery levels of supported headsets, mice, and controllers in one Windows tray icon. Hover over the icon for individual readings. Click it for the full list and settings.
+Tray Battery shows the battery levels of supported headsets, mice, and controllers in one Windows tray icon. Hover over the icon for individual readings. Click it for the full list and the settings.
 
 **[Download Tray Battery for Windows 10 or 11 (x64)](https://github.com/handsomefox/tray-battery/releases/latest)**
 
@@ -31,19 +31,19 @@ Tray Battery runs without administrator rights or vendor software. It connects t
 
 ## Choose what appears on the icon
 
-Click the tray icon and open **Devices**. Choose a setting for each model.
+Connect a device, and Tray Battery adds it to the menu. Headsets and mice start with a row on the icon. Controllers start in the tooltip only.
 
-- **Icon and tooltip** adds a row to the meter.
-- **Tooltip only** shows readings when you hover over the icon or open the menu.
-- **Off** stops battery checks for that model.
+To change that, click the tray icon, open the device, and choose one of these settings:
 
-For a two-row meter, set your headset and mouse to **Icon and tooltip**. Choose **Tooltip only** for your controllers. Turn off models you don't own.
+- **Icon and tooltip** adds a row to the icon.
+- **Tooltip only** shows the reading when you hover over the icon or open the menu.
+- **Off** stops battery checks for the model and moves it to **Turned off** in the menu.
 
-The icon fits five rows. If the meter is full, switch one model to **Tooltip only** to free a row.
+The icon fits five rows. If it is full, switch one model to **Tooltip only** to free a row.
 
-The tooltip skips undetected devices. Open the menu to see which models report **Not detected**.
+An unplugged device stays in the menu as **Not detected** and keeps its row. To remove it, open it and choose **Forget this device**. It comes back when you connect it again.
 
-Controllers are off by default. Keep at least one model enabled. Tray Battery saves your choices in `%LOCALAPPDATA%\tray-battery\devices.txt`.
+Tray Battery saves your choices in `%LOCALAPPDATA%\tray-battery\devices.txt`.
 
 ## Check a battery
 
@@ -51,9 +51,9 @@ Read the meter from top to bottom in menu order. Four green segments mean at lea
 
 If you connect two controllers of the same model, the meter shows the lower reading. Open the menu to see both, each with a number such as `Sony DualSense (#1)`.
 
-The menu below shows simulated readings for a headset, a mouse, and two controllers. The `~` marks an estimate.
+The menu below shows simulated readings. The `~` marks an estimate.
 
-![Tray menu showing the INZONE at 86%, the Viper at 65%, and two DualSense controllers at about 75% and 35%](https://raw.githubusercontent.com/handsomefox/tray-battery/main/docs/readings.png)
+![Tray menu with a battery symbol, a name, and a reading for two headsets, a mouse, and six controllers](https://raw.githubusercontent.com/handsomefox/tray-battery/main/docs/readings.png)
 
 Tray Battery checks at launch and waits 30 seconds between scans. To check sooner, choose **Refresh now**. Reopen the menu to see the result.
 
@@ -71,13 +71,15 @@ Choose **Refresh now**. If a headset or mouse still shows **Unavailable**, close
 
 ## Start Tray Battery when you sign in
 
-Select **Start with Windows** in the tray menu. If you move the app, run it from the new folder and select **Repair Start with Windows**. Confirm the new location.
+Choose **Settings** → **Start with Windows**. If you move the app, run it from the new folder, choose the setting again, and confirm with **Start this copy**.
 
-If the app doesn't start at sign-in, check **Startup apps** in Windows Settings. Before you delete the app, clear **Start with Windows**.
+If Tray Battery is turned off in the list of startup apps in Windows Settings, only you can turn it on there. Choosing the setting opens that list.
+
+Before you delete the app, clear **Start with Windows**.
 
 ## Install an update
 
-Choose **Check for updates** to read the release notes. If you confirm the download, Tray Battery checks the archive against `SHA256SUMS` and the GitHub asset digest. It then replaces the executable and restarts.
+Choose **Check for updates** to read the release notes. If you choose **Update and restart**, Tray Battery downloads the new version and checks the archive against `SHA256SUMS` and the GitHub asset digest. It then replaces the executable and restarts.
 
 If you use version 0.1.0 or the app folder is read-only, exit Tray Battery. Extract the latest ZIP to a writable folder and run the new copy.
 

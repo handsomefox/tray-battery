@@ -1,16 +1,16 @@
 # Battery protocols
 
-The HID drivers match the following vendor and product IDs. All IDs are hexadecimal.
+Tray Battery recognizes devices by these vendor and product IDs, which are hexadecimal. The code for each model is in a file under [drivers](../crates/battery-app/src/drivers).
 
-| Model | Vendor | Product | Report |
+| Model | Vendor | Product | Battery source |
 | --- | --- | --- | --- |
-| Sony INZONE H9 II | `054C` | `0FA8` | PC mode receiver, percentage and charging flag |
-| Razer Viper V3 Pro | `1532` | `00C1` wireless, `00C0` USB | Raw charge from 0 to 255, rounded to the nearest percent |
-| HyperX Cloud III Wireless | `03F0` | `05B7` | Receiver interface 3, percentage and cable flag |
-| Sony DualSense | `054C` | `0CE6` | USB or extended Bluetooth input |
-| Sony DualSense Edge | `054C` | `0DF2` | Same battery field as DualSense |
-| Sony DualShock 4 | `054C` | `05C4`, `09CC` | USB or extended Bluetooth input |
-| Xbox Bluetooth Low Energy | `045E` | `0B13`, `0B20`, `0B22` | Windows battery property on the connected Bluetooth device |
+| Sony INZONE H9 II | `054C` | `0FA8` | Audio status request in PC mode, with a percentage and a charging flag |
+| Sony DualSense | `054C` | `0CE6` | USB input reports and enhanced Bluetooth input reports |
+| Sony DualSense Edge | `054C` | `0DF2` | The same reports as the DualSense |
+| Sony DualShock 4 | `054C` | `05C4`, `09CC` | USB input reports and enhanced Bluetooth input reports |
+| Razer Viper V3 Pro | `1532` | `00C0` cable, `00C1` receiver | Feature reports, with a charge from 0 to 255 |
+| HyperX Cloud III Wireless | `03F0` | `05B7` | Interface 3 of the receiver, with a percentage and a cable flag |
+| Xbox / XInput | `045E` | `0B13`, `0B20`, `0B22` | XInput, and the Windows battery property for these Bluetooth Low Energy products |
 
 ## Headsets and mouse
 

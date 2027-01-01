@@ -6,14 +6,19 @@ Use the technical-writing and unslop skills for documentation, commit messages, 
 
 ## Design
 
-Keep this a lightweight native Windows tray app. Reuse the shared app-instance, app-autostart and app-update crates. Keep update checks user-initiated. Pin dependencies exactly and keep the workspace lints, resource build script and license aligned with the other Rust apps.
+Keep this a small native Windows tray app in one crate. Before you add a layer, a type, or a crate, check that it removes more code than it adds. Reuse the shared `app-*` crates, and keep update checks user-initiated. Pin dependencies exactly, and keep the workspace lints, `build.rs`, and the license aligned with the other Rust apps.
 
-- Register each model in `drivers/mod.rs`. Keep its settings key stable. Keep protocol details with the driver, Windows HID access in `hid.rs`, scans in `monitor.rs`, labels in `presentation.rs`, and notification area behavior in `tray.rs` and `tray/`. Share decoders across models that use the same protocol.
-- Use Rust types to distinguish measured percentages, estimates, coarse levels, connection and power state. Name report fields, masks, units and timeouts. Explain device quirks where they affect the code.
-- Keep HID and XInput work off the message thread. Limit HID requests to matching interfaces. Read PlayStation serial reports over USB to match the controller across transports. Never store or log controller addresses. Preserve report IDs, lengths, timeouts, retries and wired preference. Keep Bluetooth scans passive by default. Only request enhanced reports for a monitored standard DualSense after the user opts in under Settings. HyperX support is limited to battery monitoring.
-- Preserve the per-model choices **Icon and tooltip**, **Tooltip only** and **Off**. Off skips polling. Omit undetected devices from the tooltip and keep them in the menu. Users can keep just the headset and mouse on the icon and see controllers on hover.
-- List each connected unit separately. Append ` (#1)`, ` (#2)` and so on only when a model has multiple instances. Use Windows player slots for Xbox when available. Otherwise use scan order. Group duplicate interfaces by device container.
-- Keep one segmented meter row per selected model in menu order. Limit the meter to five rows. Keep **Tooltip only** available when the meter is full. Show its lowest available reading. Use green at full charge, then yellow, orange and red as charge falls. Keep the static charging marker when animations are disabled. Animate only confirmed charging below full. A cable alone does not prove charging.
+- The list of models is meant to grow. Name a driver file after its exact model, in a folder for its vendor, and keep code that several models share in a file named after the protocol or the device type. [Add a model](docs/development.md#add-a-model) has the steps. Nothing outside `drivers/` may name a model, except the DualSense notice in `app.rs` and the simulated readings in `app/demo.rs`.
+- Never change a model's `key`. It is the model's name in the settings file of every user.
+- Use Rust types to tell apart measured percentages, estimates, coarse levels, connections, and power states. Name report fields, masks, and timeouts. Explain device quirks where they affect the code.
+- Only `platform/` and `app/` call Windows. Keep everything else free of it, so that its tests run on Linux.
+- Keep HID and XInput work off the thread that owns the window. Never keep `App`'s state borrowed while a menu or a dialog is open, because both run a message loop that can call back into `App`.
+- Limit HID requests to matching interfaces. Read the PlayStation address report over USB to match a controller across transports. Never store or log controller addresses. HyperX support is limited to battery monitoring.
+- Keep Bluetooth scans passive by default. Request enhanced reports only from a standard DualSense that is not **Off**, and only after the user opts in under **Settings**.
+- Remember a device when a scan first finds it. Headsets and mice start on the icon, and controllers start in the tooltip. Off stops polling. The tooltip skips undetected devices, and the menu keeps them.
+- List each connected unit separately. Append ` (#1)`, ` (#2)` and so on only when a model has several. Use Windows player slots for Xbox when available, and scan order otherwise.
+- The meter has one row per model on the icon, at most five, with the model's lowest reading. Its colors go from green through yellow and orange to red. Animate only confirmed charging below full, and keep the bolt when Windows animations are off. A cable alone does not prove charging.
+- `app.manifest` asks for version 6 of the common controls, unlike the other apps, because the dialogs need `TaskDialogIndirect`. In `app.rc`, the manifest's type must be the number 24. With the name `RT_MANIFEST`, the build succeeds and Windows ignores the manifest.
 
 ## Protocol research
 
@@ -21,7 +26,7 @@ Keep local probes and third-party source checkouts in the ignored `ref/` directo
 
 - DualSense and DualSense Edge share a decoder. DualShock 4 uses different power flags. Basic Bluetooth reports omit battery data. A physical DualSense returned report ID `0x01` in a 78-byte Windows buffer. Never decode this as a USB battery report.
 - Xbox One and Series controllers expose four levels through XInput. Never convert those levels into percentages. Read connected Bluetooth controllers independently when XInput reports no slots. With one active slot and one connected controller, prefer its Bluetooth percentage. With multiple slots, keep the XInput levels. Paired devices can retain stale percentages when disconnected.
-- A read-only check on a Series controller with firmware 5.23.6.0 confirmed the HID service parent chain and Windows battery property. This check did not run the app on the host.
+- Version 0.7.0 was checked on the owner's devices: the INZONE and the Viper through their receivers, an Xbox controller over Bluetooth, and a DualSense over USB, in basic Bluetooth mode, and in enhanced mode. The DualSense Edge, the DualShock 4, and the Cloud III have been tested only with simulated reports.
 
 ## DualSense compatibility
 

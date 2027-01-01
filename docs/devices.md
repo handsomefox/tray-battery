@@ -5,12 +5,14 @@ Tray Battery reads HID reports, Windows Bluetooth battery properties, and XInput
 | Model | Connection | Battery information |
 | --- | --- | --- |
 | Sony INZONE H9 II | USB receiver in PC mode | Percentage and charging status |
+| Sony DualSense | USB, or Bluetooth in enhanced mode | Estimated percentage and charging status |
+| Sony DualSense Edge | USB, or Bluetooth in enhanced mode | Estimated percentage and charging status |
+| Sony DualShock 4 | USB, or Bluetooth in enhanced mode | Estimated percentage and charging status |
 | Razer Viper V3 Pro | USB receiver or USB cable | Percentage and charging status |
 | HyperX Cloud III Wireless | USB receiver | Percentage and cable connection |
-| Xbox / XInput | Windows player slots 1 to 4 | Bluetooth percentage when available, otherwise an XInput level |
-| Sony DualSense, DualSense Edge, and DualShock 4 | USB or extended Bluetooth mode | Estimated percentage and charging status |
+| Xbox / XInput | Windows player slots 1 to 4 | Bluetooth percentage when available, otherwise one of four levels |
 
-HyperX and controller support is experimental. A read-only check on an Xbox Series controller confirmed that Windows exposes a Bluetooth percentage. Hardware tests also confirmed basic and enhanced Bluetooth reports on a standard DualSense. DualSense Edge, DualShock 4, and HyperX tests use simulated reports.
+The INZONE, the Viper, the standard DualSense over USB and Bluetooth, and an Xbox controller over Bluetooth were tested on real devices. Support for the DualSense Edge, the DualShock 4, and the Cloud III was tested only with simulated reports.
 
 ## Meter
 
@@ -23,11 +25,11 @@ Each model has one row. The row shows the lowest available reading for that mode
 | 2 | Orange | 21% to 40% | Low |
 | 1 | Red | 0% to 20% | Empty |
 
-A plus sign means the device reports charging. On the Cloud III, the plus sign means the cable is connected. The headset doesn't say whether the battery is charging.
+Gray segments are the empty part of the charge. A row with only gray segments has no reading.
 
-A highlight moves across the filled segments while a device charges below 100%. The plus sign stays visible when Windows animations are off.
+A lightning bolt means that the device is charging. Below 100%, a highlight also moves across the filled segments, unless **Animation effects** is off in Windows Settings. A plus sign means that a cable is connected and the device doesn't say whether it charges, as on the Cloud III.
 
-A dot means the power state is unknown. A dash marks a row with no reading. The battery logo replaces the meter when no icon row has a reading.
+If no model on the icon has a reading, the Tray Battery logo replaces the meter.
 
 ## Multiple devices
 
@@ -35,7 +37,7 @@ When two devices share a model, the menu and tooltip add numbers to their names,
 
 Windows can list several interfaces for one device. Tray Battery groups readings by Windows device container and prefers USB within each group. For PlayStation controllers, Tray Battery matches the USB serial report to the Bluetooth address. If Windows supplies neither a shared container nor a matching address, the device can appear twice.
 
-Windows limits the tooltip to 127 characters. Tray Battery shortens the readings first. An ellipsis means the menu has more entries.
+Windows limits the tooltip to 127 characters. Tray Battery shortens the readings first. An ellipsis means the menu has more readings.
 
 ## Xbox controllers
 
@@ -51,7 +53,7 @@ Some Bluetooth drivers report a wired connection or an unknown battery type. Oth
 
 DualSense, DualSense Edge, and DualShock 4 controllers report charge in ten-point intervals. For example, `~65%` means 60% to 69%. Basic Bluetooth reports omit battery data. A USB data cable lets Tray Battery read the charge without changing the controller's Bluetooth mode.
 
-**Settings** → **Enhanced DualSense Bluetooth reports** applies to the standard DualSense only. The setting starts off. When enabled, Tray Battery requests enhanced reports from monitored controllers in basic Bluetooth mode, including after reconnection.
+**Settings** → **Enhanced DualSense Bluetooth reports** applies to the standard DualSense only. The setting starts off. When enabled, Tray Battery requests enhanced reports from each DualSense in basic Bluetooth mode, unless the model is **Off**. It asks again after a controller reconnects.
 
 Turning the setting off stops future requests. Controllers already in enhanced mode can stay there until they reconnect. Games can also request enhanced reports. Tray Battery reads those reports even when the setting is off.
 
@@ -65,7 +67,7 @@ A sleeping mouse can report zero over the receiver. Tray Battery retries the req
 | --- | --- |
 | **Not detected** | Windows listed no matching HID device, or neither Bluetooth nor XInput found an Xbox controller. |
 | **Unavailable** | Windows listed a matching device, but Tray Battery received no usable reading. |
-| **Power unknown** | The device reported a battery level without a valid charging or cable status. |
+| **Basic mode, no battery data** | A PlayStation controller on Bluetooth sends reports without a battery level. |
 | **HID scan failed** | Windows couldn't list the HID interfaces. |
 | **Wired · No battery data** | XInput reported a wired controller and supplied no usable battery level. |
 | **Connection unknown · No battery data** | Tray Battery couldn't determine the connection or battery level from XInput. |

@@ -4,38 +4,44 @@ On Windows, install the Visual Studio C++ build tools and the Windows SDK. Use t
 
 ## Run the checks
 
-Run these commands from the repository root. The Windows tests include the tray icon and settings. On Linux, the tests cover protocol decoding, device grouping, settings, labels, and meter rendering.
+Run these commands from the repository root. On Linux, they cover everything except the code that calls Windows, in `app/` and `platform/`.
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked -- --list
 cargo test --workspace --locked
 cargo machete
 ```
 
-## Check the tray menu without hardware
+To check the Windows code from Linux, use [cargo-xwin](https://github.com/rust-cross/cargo-xwin) with a toolchain that has the `x86_64-pc-windows-msvc` target:
 
-In PowerShell, start a debug build with simulated readings.
+```sh
+cargo xwin clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+```
+
+## Check the app without hardware
+
+In PowerShell, start a debug build with simulated readings. It doesn't read or change your settings file, and release builds ignore the variable.
 
 ```powershell
 $env:TRAY_BATTERY_DEMO = '1'
 cargo run --locked -p battery-app
 ```
 
-1. Open **Devices**. Enable **Sony DualSense** and check that the menu lists two controllers.
-2. Choose **Tooltip only** for a controller. Check that its reading stays in the menu after its meter row disappears.
-3. Fill all five meter rows. Check that you can still enable another model with **Tooltip only**.
-4. Choose **Exit**. Run `Remove-Item Env:TRAY_BATTERY_DEMO` before you start another debug build.
+1. Open the menu and check that it lists three **Sony DualSense** controllers.
+2. Switch the headset to **Tooltip only** and check that its row leaves the icon.
+3. Fill all five rows and check that **Icon and tooltip** is unavailable for other models.
+4. Switch Windows between light and dark mode. Check the icon and the menu in both.
+5. Choose **Exit**, and run `Remove-Item Env:TRAY_BATTERY_DEMO`.
 
-## Build the release executable
+Then start the app without the variable. Check that a second launch adds no second icon, and that a remembered device reads **Not detected** while it is unplugged.
 
-```sh
-cargo build --release --locked -p battery-app
-```
+To test an update, set `APP_UPDATE_PRETEND_VERSION` to an older version, such as `0.5.0`, before you start a debug build. Choose **Check for updates** and then **Update and restart**. This replaces the debug executable with the latest release.
 
-Run `tray-battery.exe` from Cargo's release directory. Release builds ignore `TRAY_BATTERY_DEMO`. Launch the executable again and check that only one icon appears.
+## Add a model
 
-With receivers unplugged, check for **Not detected**. Connect a device and choose **Refresh now**. Reopen the menu to check the reading.
+1. Add a file for the model to its vendor's folder under [drivers](../crates/battery-app/src/drivers), and add the model to the vendor's list. If a model with the same protocol exists, reuse its code, as `razer/viper_v3_pro.rs` does with `razer/mouse.rs`.
+2. For a new vendor, add a module and put its list in `VENDORS` in `drivers.rs`.
+3. Add a row for the model to the tables in [devices.md](devices.md) and [protocols.md](protocols.md). A test fails until both have it.
 
-For device IDs and report sources, see the [protocol reference](protocols.md).
+Nothing else needs a change. The menu, the settings, and the icon take their models from the lists.
