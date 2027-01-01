@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Connect or disconnect a cable or a receiver, and the reading changes within seconds instead of at the next 30-second check.
+
 ## 0.7.0
 
 - Connect a device, and it appears in the menu without any setup. Headsets and mice start on the icon, and controllers start in the tooltip. Your existing choices stay as they are.
