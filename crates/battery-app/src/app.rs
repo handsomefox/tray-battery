@@ -85,6 +85,11 @@ fn handle_message(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
         window::SCANNED => app.take_readings(),
         window::UPDATE_PROGRESS => app.updates.continue_update(),
         WM_TIMER if wparam == window::ANIMATION_TIMER => app.animate(),
+        WM_TIMER if wparam == window::DEVICES_TIMER => {
+            app.window.stop_timer(window::DEVICES_TIMER);
+            app.scan();
+        }
+        _ if window::is_device_change(message, wparam) => app.window.wait_for_devices(),
         // The theme, the scale, or the animation setting may have changed. Let
         // Windows handle the message too.
         WM_SETTINGCHANGE | WM_DISPLAYCHANGE => {

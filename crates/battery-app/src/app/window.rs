@@ -8,9 +8,9 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, KillTimer, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SW_SHOWNORMAL, SetTimer, WM_APP,
-    WM_DESTROY, WNDCLASSW,
+    CreateWindowExW, DBT_DEVNODES_CHANGED, DefWindowProcW, DispatchMessageW, GetMessageW,
+    KillTimer, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+    SW_SHOWNORMAL, SetTimer, WM_APP, WM_DESTROY, WM_DEVICECHANGE, WNDCLASSW,
 };
 use windows_sys::core::w;
 
@@ -24,12 +24,17 @@ pub(super) const UPDATE_PROGRESS: u32 = WM_APP + 3;
 pub(super) const ANIMATION_TIMER: usize = 1;
 const FRAME_MILLISECONDS: u32 = 500;
 
+pub(super) const DEVICES_TIMER: usize = 2;
+/// Windows announces each part of a new device on its own. Wait for the last
+/// one, so that one scan finds them all.
+const DEVICES_SETTLE_MILLISECONDS: u32 = 1000;
+
 #[derive(Clone, Copy)]
 pub(super) struct Window(HWND);
 
 impl Window {
-    /// Creates a top-level window, because Windows announces a new taskbar only
-    /// to those. It never becomes visible.
+    /// Creates a top-level window, because Windows announces a new taskbar and
+    /// new devices only to those. It never becomes visible.
     pub(super) fn create() -> io::Result<Self> {
         let class = WNDCLASSW {
             // SAFETY: null asks for the running executable.
@@ -72,14 +77,33 @@ impl Window {
     /// Starts or stops the animation timer. Starting it again resets it.
     pub(super) fn set_animation(self, is_on: bool) {
         if is_on {
-            // SAFETY: the window belongs to this thread.
-            unsafe { SetTimer(self.0, ANIMATION_TIMER, FRAME_MILLISECONDS, None) };
+            self.start_timer(ANIMATION_TIMER, FRAME_MILLISECONDS);
         } else {
-            // SAFETY: the window belongs to this thread. Stopping a timer that
-            // does not run only fails.
-            unsafe { KillTimer(self.0, ANIMATION_TIMER) };
+            self.stop_timer(ANIMATION_TIMER);
         }
     }
+
+    /// Starts the timer that ends once no device has come or gone for a while.
+    pub(super) fn wait_for_devices(self) {
+        self.start_timer(DEVICES_TIMER, DEVICES_SETTLE_MILLISECONDS);
+    }
+
+    fn start_timer(self, timer: usize, milliseconds: u32) {
+        // SAFETY: the window belongs to this thread.
+        unsafe { SetTimer(self.0, timer, milliseconds, None) };
+    }
+
+    pub(super) fn stop_timer(self, timer: usize) {
+        // SAFETY: the window belongs to this thread. Stopping a timer that does
+        // not run only fails.
+        unsafe { KillTimer(self.0, timer) };
+    }
+}
+
+/// Whether Windows says that a device came or went. It sends this to every
+/// top-level window.
+pub(super) fn is_device_change(message: u32, wparam: WPARAM) -> bool {
+    message == WM_DEVICECHANGE && u32::try_from(wparam) == Ok(DBT_DEVNODES_CHANGED)
 }
 
 /// Whether Explorer says that it made a new taskbar, which has no icons

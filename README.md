@@ -55,7 +55,7 @@ The menu below shows simulated readings. The `~` marks an estimate.
 
 ![Tray menu with a battery symbol, a name, and a reading for two headsets, a mouse, and six controllers](https://raw.githubusercontent.com/handsomefox/tray-battery/main/docs/readings.png)
 
-Tray Battery checks at launch and waits 30 seconds between scans. To check sooner, choose **Refresh now**. Reopen the menu to see the result.
+Tray Battery checks at launch, every 30 seconds, and a second after Windows adds or removes a device. To check sooner, choose **Refresh now**. Reopen the menu to see the result.
 
 ## Restore a missing reading
 
