@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0
+
+- Click the tray icon to open the new panel. It shows every device with a large battery level, a bar, and the time left. The readings update while it is open, and a device with a low battery is at the top. The panel follows the light and dark mode of the taskbar.
+- The settings are in the panel too. Click a device to choose where it appears, or click the gear for everything else. The right-click menu keeps only **Open**, **Settings**, **Check for updates**, and **Exit**.
+- **Settings** → **Devices** lists your devices and every other supported model.
+- Update checks no longer open dialogs. The **i** button opens a page that shows the result and the download. It also links to the release notes, the source code, and the place to report a problem.
+- The icon shows one or two devices as small batteries, filled to the exact charge. Three to five devices appear as bars.
+- A device that is switched off or unplugged shows its last reading in gray, even after a restart.
+- Click a low battery alert to open the panel.
+- On the first launch, a notification says where to find the icon. Click it to start Tray Battery with Windows.
+- The time left no longer goes up and down with every reading. It reads **~8h left**, or **Full in 40m** while a device charges.
+- Some names are different. **Tooltip only** is now **Show only in the panel**, **Not detected** is **Not connected**, and **Unavailable** is **Not responding**.
+- The panel works with the keyboard and with screen readers.
+
+Your settings and the measurements for the time estimates stay as they are.
+
 ## 0.8.0
 
 - The menu and the tooltip show how long a battery lasts, such as **est. 8h left**. While a device charges, it is the time until the battery is full. The estimate appears after you use or charge the device for a few percent. To hide it, clear **Settings** → **Battery estimates**.
