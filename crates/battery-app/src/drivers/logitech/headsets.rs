@@ -1,17 +1,23 @@
 //! Logitech G and PRO headsets, through their USB receivers.
 //!
-//! A headset reports the voltage of its battery. The product IDs and the curves
-//! come from [HeadsetControl](https://github.com/Sapd/HeadsetControl) and
+//! An older headset reports the voltage of its battery, and a newer one the
+//! percentage. The product IDs and the curves come from [HeadsetControl](https://github.com/Sapd/HeadsetControl) and
 //! [Wireless Device Battery Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor).
 
 use std::sync::atomic::AtomicBool;
 
 use super::VENDOR;
-use super::battery::{Curve, read_headset};
+use super::astro_a50::{GEN_4, GEN_5};
+use super::battery::read_headset;
+use super::centurion::Centurion;
 use super::hidpp::Channel;
-use crate::drivers::{Device, Driver, Kind, Source};
+use crate::battery::Curve;
+use crate::drivers::{Device, Driver, Kind};
 use crate::hid::{Access, Capabilities, Handle, HardwareId};
 use crate::reading::Status;
+
+/// The vendor ID of ASTRO Gaming, which older ASTRO headsets have.
+const ASTRO: u16 = 0x9886;
 
 const G533: &Curve = &[
     (4200, 100),
@@ -80,15 +86,9 @@ const fn headset(
     key: &'static str,
     name: &'static str,
     hardware: &'static [HardwareId],
-    driver: &'static Headset,
+    driver: &'static dyn Driver,
 ) -> Device {
-    Device {
-        key,
-        name,
-        kind: Kind::Headset,
-        hardware,
-        source: Source::Hid(driver),
-    }
+    Device::hid(Kind::Headset, key, name, hardware, driver)
 }
 
 const fn receiver(product: u16) -> HardwareId {
@@ -137,6 +137,52 @@ pub(in crate::drivers) const HEADSETS: &[Device] = &[
         "Logitech PRO X Wireless Headset",
         &[receiver(0x0aaa), receiver(0x0aba)],
         &Headset(PRO_X),
+    ),
+    headset(
+        "logitech-g-pro-x-2",
+        "Logitech G PRO X 2 LIGHTSPEED",
+        &[receiver(0x0af7)],
+        &Centurion::PRO_X_2,
+    ),
+    headset(
+        "logitech-g522",
+        "Logitech G522 LIGHTSPEED",
+        &[receiver(0x0b18)],
+        &Centurion::OTHERS,
+    ),
+    headset(
+        "logitech-g325",
+        "Logitech G325 LIGHTSPEED",
+        &[receiver(0x0b21)],
+        &Centurion::OTHERS,
+    ),
+    headset(
+        "astro-a20-x",
+        "Logitech ASTRO A20 X",
+        &[receiver(0x0b35)],
+        &Centurion::OTHERS,
+    ),
+    headset(
+        "astro-a50-gen-4",
+        "ASTRO Gaming A50 Gen 4",
+        &[
+            HardwareId::receiver(ASTRO, 0x002c),
+            HardwareId::receiver(ASTRO, 0x002d),
+            HardwareId::receiver(ASTRO, 0x002a),
+        ],
+        &GEN_4,
+    ),
+    headset(
+        "astro-a50-gen-5",
+        "Logitech ASTRO A50 Gen 5",
+        &[receiver(0x0b1c)],
+        &GEN_5,
+    ),
+    headset(
+        "astro-a50-x",
+        "Logitech ASTRO A50 X",
+        &[receiver(0x0b0b)],
+        &GEN_5,
     ),
 ];
 

@@ -224,10 +224,24 @@ pub(crate) trait Handle {
     /// Returns an error when the device rejects the request.
     fn get_feature(&mut self, report: &mut [u8]) -> io::Result<()>;
 
+    /// Sends a feature report.
+    /// Returns an error when the device rejects it.
+    fn set_feature(&mut self, report: &[u8]) -> io::Result<()>;
+
     /// Sends a feature report, gives the device `delay` to prepare the answer,
     /// and replaces the contents of `report` with it.
     /// Returns an error when the device rejects either report.
     fn exchange_feature(&mut self, report: &mut [u8], delay: Duration) -> io::Result<()>;
+
+    /// Asks for the input report whose ID is in the first byte, instead of
+    /// waiting until the device sends it.
+    /// Returns an error when the device rejects the request.
+    fn get_input(&mut self, report: &mut [u8]) -> io::Result<()>;
+
+    /// Sends an output report over the control pipe, for a device that ignores
+    /// what [`write`](Self::write) sends.
+    /// Returns an error when the device rejects the report.
+    fn set_output(&mut self, report: &[u8]) -> io::Result<()>;
 }
 
 /// Reads input reports until `parse` accepts one or `timeout` runs out.
@@ -383,9 +397,21 @@ pub(crate) mod fake {
             (state.respond)(report, &mut state.input)
         }
 
+        fn set_feature(&mut self, report: &[u8]) -> io::Result<()> {
+            self.write(report)
+        }
+
         fn exchange_feature(&mut self, report: &mut [u8], delay: Duration) -> io::Result<()> {
             self.state.borrow_mut().delays.push(delay);
             self.get_feature(report)
+        }
+
+        fn get_input(&mut self, report: &mut [u8]) -> io::Result<()> {
+            self.read(report, Duration::ZERO).map(|_| ())
+        }
+
+        fn set_output(&mut self, report: &[u8]) -> io::Result<()> {
+            self.write(report)
         }
     }
 }

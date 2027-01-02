@@ -14,7 +14,8 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
 };
 use windows_sys::Win32::Devices::HumanInterfaceDevice::{
     GUID_DEVINTERFACE_HID, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FreePreparsedData, HidD_GetFeature,
-    HidD_GetPreparsedData, HidD_SetFeature, HidP_GetCaps,
+    HidD_GetInputReport, HidD_GetPreparsedData, HidD_SetFeature, HidD_SetOutputReport,
+    HidP_GetCaps,
 };
 use windows_sys::Win32::Devices::Properties::{DEVPKEY_Device_InstanceId, DEVPROP_TYPE_STRING};
 use windows_sys::Win32::Foundation::{
@@ -250,29 +251,53 @@ impl Handle for HidHandle {
         // SAFETY: the handle is open, and `report` has `size` writable bytes.
         let done =
             unsafe { HidD_GetFeature(self.file.as_raw_handle(), report.as_mut_ptr().cast(), size) };
-        if done != 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
-        }
+        succeeded(done != 0)
+    }
+
+    fn set_feature(&mut self, report: &[u8]) -> io::Result<()> {
+        let size = buffer_size(report)?;
+        // SAFETY: the handle is open, and `report` has `size` bytes.
+        let done =
+            unsafe { HidD_SetFeature(self.file.as_raw_handle(), report.as_ptr().cast(), size) };
+        succeeded(done != 0)
     }
 
     fn exchange_feature(&mut self, report: &mut [u8], delay: Duration) -> io::Result<()> {
-        let size = buffer_size(report)?;
-        // SAFETY: the handle is open, and `report` has `size` bytes.
-        let sent =
-            unsafe { HidD_SetFeature(self.file.as_raw_handle(), report.as_ptr().cast(), size) };
-        if sent == 0 {
-            let error = io::Error::last_os_error();
-            // A sleeping mouse can refuse. Give it time before the next try.
-            thread::sleep(delay);
-            return Err(error);
-        }
+        let sent = self.set_feature(report);
+        // A sleeping mouse can refuse. Give it time before the next try.
         thread::sleep(delay);
+        sent?;
         if let [_id, contents @ ..] = report {
             contents.fill(0);
         }
         self.get_feature(report)
+    }
+
+    fn get_input(&mut self, report: &mut [u8]) -> io::Result<()> {
+        let size = buffer_size(report)?;
+        // SAFETY: the handle is open, and `report` has `size` writable bytes.
+        let done = unsafe {
+            HidD_GetInputReport(self.file.as_raw_handle(), report.as_mut_ptr().cast(), size)
+        };
+        succeeded(done != 0)
+    }
+
+    fn set_output(&mut self, report: &[u8]) -> io::Result<()> {
+        let size = buffer_size(report)?;
+        // SAFETY: the handle is open, and `report` has `size` bytes.
+        let done = unsafe {
+            HidD_SetOutputReport(self.file.as_raw_handle(), report.as_ptr().cast(), size)
+        };
+        succeeded(done != 0)
+    }
+}
+
+/// Turns the result of a `HidD_` function into a [`Result`].
+fn succeeded(done: bool) -> io::Result<()> {
+    if done {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
     }
 }
 

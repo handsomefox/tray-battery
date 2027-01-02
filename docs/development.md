@@ -47,7 +47,7 @@ To test an update, set `APP_UPDATE_PRETEND_VERSION` to an older version, such as
 ## Add a model
 
 1. Find the vendor's folder under [drivers](../crates/battery-app/src/drivers). If the model speaks a protocol that is already there, add a line to the table of models, such as `razer/mice.rs`. The line has the key for the settings file, the name, and the hardware IDs.
-2. If the protocol is new, add a file that implements `Driver` for it. A model with its own protocol gets a file with its exact name, such as `sony/inzone_h9_ii.rs`.
+2. If the protocol is new, add a file for it. For a device that answers a short request with a short reply, describe the protocol as a `Protocol` with the functions in `request.rs`, as `alienware.rs` does. Otherwise, implement `Driver`. A model with its own protocol gets a file with its exact name, such as `sony/inzone_h9_ii.rs`.
 3. For a new vendor, add a module and put its list in `MODELS` in `drivers.rs`. Check that `SUPPORTED` in the same file names the vendor. It is the text on the **Devices** page.
 4. Add a row for the model to the tables in [devices.md](devices.md) and [protocols.md](protocols.md). A test fails until both have it. Put **No** under **Tested** until someone has used the real device.
 

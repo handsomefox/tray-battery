@@ -17,26 +17,53 @@ use crate::hid::{Access, Address, Capabilities, Handle, HardwareId, Interface};
 use crate::reading::{Connection, Status, Unit};
 use crate::settings::Visibility;
 
+mod alienware;
 mod asus;
+mod audeze;
 pub(crate) mod bluetooth;
+mod compx;
+mod corsair;
+mod eight_bitdo;
 mod hyperx;
+mod jbl;
 mod logitech;
 pub(crate) mod microsoft;
 mod named;
 mod razer;
+mod request;
 mod sonix;
 mod sony;
+mod steelseries;
+mod turtle_beach;
+mod valve;
+mod xvi;
+mod zowie;
 
 /// Every model, in the order in which a first scan finds them.
-const MODELS: [&[Device]; 10] = [
+const MODELS: [&[Device]; 25] = [
     sony::DEVICES,
     razer::MICE,
     razer::KEYBOARDS,
+    razer::HEADSETS,
     logitech::HEADSETS,
     asus::MICE,
     asus::KEYBOARDS,
     asus::HEADSETS,
     hyperx::DEVICES,
+    steelseries::HEADSETS,
+    steelseries::MICE,
+    corsair::HEADSETS,
+    corsair::MICE,
+    corsair::KEYBOARDS,
+    audeze::HEADSETS,
+    jbl::HEADSETS,
+    turtle_beach::HEADSETS,
+    alienware::HEADSETS,
+    compx::MICE,
+    xvi::MICE,
+    zowie::MICE,
+    eight_bitdo::DEVICES,
+    valve::DEVICES,
     sonix::KEYBOARDS,
     microsoft::DEVICES,
 ];
@@ -47,15 +74,23 @@ pub(crate) const SUPPORTED: [(Kind, &str, &str); 5] = [
     (
         Kind::Headset,
         "Headsets",
-        "Sony INZONE, HyperX Cloud, Logitech G, ASUS ROG",
+        "SteelSeries, Logitech, HyperX, Corsair, and others",
     ),
-    (Kind::Mouse, "Mice", "Razer, Logitech, ASUS ROG"),
+    (
+        Kind::Mouse,
+        "Mice",
+        "Razer, Logitech, ASUS ROG, Corsair, and others",
+    ),
     (
         Kind::Keyboard,
         "Keyboards",
-        "Razer, Logitech, ASUS ROG, Lemokey, and others",
+        "Razer, Logitech, ASUS ROG, Corsair, and others",
     ),
-    (Kind::Controller, "Controllers", "Xbox and PlayStation"),
+    (
+        Kind::Controller,
+        "Controllers",
+        "Xbox, PlayStation, 8BitDo, and Steam",
+    ),
     (
         Kind::Other,
         "Bluetooth devices",
@@ -85,15 +120,18 @@ fn by_receiver(models: &[&'static [Device]], product: u16) -> Option<&'static De
     })
 }
 
-/// Finds devices that have no interface of their own: those on a receiver that
-/// several devices share. Skips those that the user turned off.
-pub(crate) fn on_shared_receivers(
+/// Finds devices that have no interface of their own, because several of them
+/// share a receiver, and those that need several interfaces at once. Skips those
+/// that the user turned off.
+pub(crate) fn on_receivers(
     interfaces: &[impl Interface],
     is_off: &dyn Fn(&Device) -> bool,
 ) -> Vec<(&'static Device, Unit)> {
     let mut found = razer::shared_receiver::scan(interfaces, is_off);
     found.extend(asus::omni_receiver::scan(interfaces, is_off));
     found.extend(logitech::receiver::scan(interfaces, is_off));
+    found.extend(corsair::receiver::scan(interfaces, is_off));
+    found.extend(zowie::scan(interfaces, is_off));
     found
 }
 
@@ -111,6 +149,22 @@ pub(crate) struct Device {
 }
 
 impl Device {
+    const fn hid(
+        kind: Kind,
+        key: &'static str,
+        name: &'static str,
+        hardware: &'static [HardwareId],
+        driver: &'static dyn Driver,
+    ) -> Self {
+        Self {
+            key,
+            name,
+            kind,
+            hardware,
+            source: Source::Hid(driver),
+        }
+    }
+
     /// Where a newly found device shows up, until the user chooses.
     pub(crate) fn default_visibility(&self) -> Visibility {
         match self.kind {
@@ -159,8 +213,8 @@ pub(crate) enum Source {
     Xbox,
     /// The battery levels that Windows keeps for every other Bluetooth device.
     Bluetooth,
-    /// A device on a Logitech receiver, which says what it is called.
-    Logitech,
+    /// The function [`on_receivers`] reads it.
+    Receiver,
 }
 
 /// Reads the battery of the models that speak one protocol over HID.

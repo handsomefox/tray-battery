@@ -5,7 +5,7 @@
 
 Tray Battery shows the battery levels of your wireless headsets, mice, keyboards, and controllers in one Windows tray icon. Click the icon to see every device and how long its battery lasts.
 
-It reads devices from Razer, Logitech (such as the G502, the G PRO X SUPERLIGHT, and the MX Master), ASUS ROG, HyperX, and Sony, keyboards from Lemokey and other makers, and Xbox and PlayStation controllers. It also shows any Bluetooth device whose battery level appears in Windows Settings. [Supported devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md) lists the models, and which of them were tested.
+It reads devices from Razer, Logitech (such as the G502, the G PRO X SUPERLIGHT, and the MX Master), SteelSeries, Corsair, HyperX, ASUS ROG, Sony, and many smaller brands, and controllers from Xbox, PlayStation, 8BitDo, and Valve. It also shows any Bluetooth device whose battery level appears in Windows Settings. [Supported devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md) lists the models, and which of them were tested.
 
 ![The panel of Tray Battery in light and dark mode. It lists a mouse, two headsets, and two controllers, each with a battery level, a bar, and the time left.](https://raw.githubusercontent.com/handsomefox/tray-battery/main/docs/readings.png)
 
@@ -83,7 +83,7 @@ First, check the [status message](https://github.com/handsomefox/tray-battery/bl
 
 - For a headset, check the receiver light. Set the INZONE receiver to PC mode.
 - For a sleeping mouse, move the mouse to wake it. For a keyboard, press a key.
-- For a keyboard that isn't from ASUS, Logitech, or Razer, switch it to the 2.4 GHz mode. Its receiver reports the battery only in that mode.
+- For a keyboard that isn't from ASUS, Corsair, Logitech, or Razer, switch it to the 2.4 GHz mode. Its receiver reports the battery only in that mode.
 - For a Bluetooth device, check that **Bluetooth & devices** in Windows Settings shows its battery level.
 - For a PlayStation controller with no Bluetooth reading, try a USB data cable.
 - If a standard DualSense shows **Basic mode, no battery data**, you can also click the gear and switch on **Enhanced DualSense reports**. Read the warning before you accept it. Some games may stop recognizing the controller. If that happens, turn the setting off and reconnect the controller.

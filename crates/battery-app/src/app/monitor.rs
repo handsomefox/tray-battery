@@ -125,13 +125,13 @@ fn scan_all(request: &Request, enhanced_reports: &AtomicBool) -> Readings {
     let interfaces = hid::interfaces();
     let bluetooth = bluetooth::peripherals(xbox::is_bluetooth_service);
     let read = |device: &Device| match (device.source, &interfaces) {
-        (Source::Hid(_) | Source::Logitech, Err(_)) => Reading::ScanFailed,
+        (Source::Hid(_) | Source::Receiver, Err(_)) => Reading::ScanFailed,
         (Source::Hid(driver), Ok(list)) => {
             Reading::Scanned(scan::scan(device, driver, list, enhanced_reports))
         }
         (Source::Xbox, _) => Reading::Scanned(xbox::units(xinput::slots(), &bluetooth)),
         // The scans below find these.
-        (Source::Logitech | Source::Bluetooth, _) => Reading::Scanned(Vec::new()),
+        (Source::Receiver | Source::Bluetooth, _) => Reading::Scanned(Vec::new()),
     };
     let mut readings: Readings = request
         .devices
@@ -140,7 +140,7 @@ fn scan_all(request: &Request, enhanced_reports: &AtomicBool) -> Readings {
         .collect();
     let is_off = |device: &Device| request.off.contains(&device);
     let list = interfaces.as_deref().unwrap_or_default();
-    let shared = drivers::on_shared_receivers(list, &is_off);
+    let shared = drivers::on_receivers(list, &is_off);
     for (device, unit) in shared
         .into_iter()
         .chain(bluetooth_units(&bluetooth, &is_off))

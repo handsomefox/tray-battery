@@ -42,6 +42,12 @@ Most models report a percentage. Some gaming mice report a voltage, which Tray B
 | --- | --- | --- |
 | Sony INZONE H9 II | USB receiver | Yes |
 | Sony INZONE H5 | USB receiver | No |
+| Sony INZONE Buds | USB receiver | No |
+| Razer BlackShark V2 Pro (2020) | USB receiver | No |
+| Razer BlackShark V3 | USB receiver or USB cable | No |
+| Razer BlackShark V3 Pro | USB receiver or USB cable | No |
+| Razer BlackShark V3 X HyperSpeed | USB receiver or USB cable | No |
+| Razer Barracuda X (2021) | USB receiver | No |
 | Logitech G533 | USB receiver | No |
 | Logitech G535 | USB receiver | No |
 | Logitech G733 | USB receiver | No |
@@ -49,13 +55,78 @@ Most models report a percentage. Some gaming mice report a voltage, which Tray B
 | Logitech G935 | USB receiver | No |
 | Logitech G PRO Headset | USB receiver | No |
 | Logitech PRO X Wireless Headset | USB receiver | No |
+| Logitech G PRO X 2 LIGHTSPEED | USB receiver | No |
+| Logitech G522 LIGHTSPEED | USB receiver | No |
+| Logitech G325 LIGHTSPEED | USB receiver | No |
+| Logitech ASTRO A20 X | USB receiver | No |
+| ASTRO Gaming A50 Gen 4 | USB receiver | No |
+| Logitech ASTRO A50 Gen 5 | USB receiver | No |
+| Logitech ASTRO A50 X | USB receiver | No |
 | ASUS ROG Delta II | USB receiver | No |
 | ASUS ROG Pelta | USB receiver or USB cable | No |
 | HyperX Cloud III Wireless | USB receiver | No |
 | HyperX Cloud II Core Wireless | USB receiver | No |
 | HyperX Cloud Flight 2 Wireless | USB receiver | No |
+| HyperX Cloud III S Wireless | USB receiver | No |
+| HyperX Cloud II Wireless | USB receiver | No |
+| HyperX Cloud Alpha Wireless | USB receiver | No |
+| HyperX Cloud Alpha 2 Wireless | USB receiver | No |
+| HyperX Cloud Stinger 3 Wireless | USB receiver | No |
+| SteelSeries Arctis 1 Wireless | USB receiver | No |
+| SteelSeries Arctis 7 | USB receiver | No |
+| SteelSeries Arctis 7+ | USB receiver | No |
+| SteelSeries Arctis 9 | USB receiver | No |
+| SteelSeries Arctis Pro | USB receiver | No |
+| SteelSeries Arctis Pro Wireless | USB receiver | No |
+| SteelSeries Arctis Nova 3P Wireless | USB receiver | No |
+| SteelSeries Arctis Nova 5 | USB receiver | No |
+| SteelSeries Arctis Nova 7 | USB receiver | No |
+| SteelSeries Arctis Nova 7 Gen 2 | USB receiver | No |
+| SteelSeries Arctis Nova Pro Wireless | USB receiver | No |
+| Corsair Void RGB Wireless | USB receiver | No |
+| Corsair Void Pro | USB receiver | No |
+| Corsair Void Elite | USB receiver | No |
+| Corsair HS70 | USB receiver | No |
+| Corsair HS70 Pro | USB receiver | No |
+| Corsair HS80 RGB Wireless | USB receiver or USB cable | No |
+| Corsair HS80 MAX Wireless | USB receiver or USB cable | No |
+| Corsair HS80 MAX Wireless V2 | USB receiver or USB cable | No |
+| Corsair Virtuoso RGB Wireless | USB receiver or USB cable | No |
+| Corsair Virtuoso RGB Wireless SE | USB receiver or USB cable | No |
+| Corsair Virtuoso RGB Wireless XT | USB receiver or USB cable | No |
+| Corsair Virtuoso MAX Wireless | USB receiver or USB cable | No |
+| Corsair Void Wireless V2 | USB receiver or USB cable | No |
+| Alienware AW920H | USB receiver | No |
+| Alienware Pro Wireless Headset | USB receiver | No |
+| Audeze Maxwell | USB receiver or USB cable | No |
+| Audeze Maxwell 2 | USB receiver | No |
+| JBL Quantum 350 Wireless | USB receiver | No |
+| JBL Quantum 360 Wireless | USB receiver | No |
+| JBL Quantum 520 Wireless | USB receiver or USB cable | No |
+| JBL Quantum 520X Wireless | USB receiver or USB cable | No |
+| JBL Quantum 600 Wireless | USB receiver | No |
+| JBL Quantum 610 Wireless | USB receiver | No |
+| JBL Quantum 650 Wireless | USB receiver or USB cable | No |
+| JBL Quantum 650X Wireless | USB receiver or USB cable | No |
+| JBL Quantum 800 Wireless | USB receiver | No |
+| JBL Quantum 810 Wireless | USB receiver | No |
+| JBL Quantum 850 Wireless | USB receiver or USB cable | No |
+| JBL Quantum 910 Wireless | USB receiver | No |
+| JBL Quantum 950 Wireless | USB receiver or USB cable | No |
+| JBL Quantum 950X Wireless | USB receiver or USB cable | No |
+| Turtle Beach Stealth 700 Gen 3 | USB receiver or USB cable | No |
 
-The Cloud III, the Cloud II Core, and the Cloud Flight 2 say that a cable is connected and not whether they charge. The Logitech headsets report a voltage, so their percentage is an estimate.
+Not every headset gives the same information:
+
+- The HyperX Cloud III, Cloud II Core, and Cloud Flight 2 say that a cable is connected and not whether they charge.
+- These headsets don't say whether they charge: the SteelSeries Arctis 1, 7, Pro, and Pro Wireless, the Sony INZONE Buds, the Turtle Beach Stealth 700 Gen 3, and the JBL models that work only on their receiver.
+- The Logitech G533, G535, G733, G933, G935, G PRO, and PRO X Wireless report a voltage, so their percentage is an estimate.
+- The SteelSeries Arctis 7+, Arctis Pro Wireless, and the first Arctis Nova 7 report in steps of 25%, and the Arctis Nova Pro Wireless in steps of 12.5%.
+- The Sony INZONE Buds show the lower of the two earbuds. Tray Battery doesn't show the case.
+- The Razer BlackShark V3, V3 Pro, and V3 X lose their connection if a program asks for the battery too often. Tray Battery asks them once in five minutes.
+- While a Corsair Void or HS70 charges, its percentage is an estimate.
+
+The Razer BlackShark V2 Pro from 2023 and the Barracuda X from 2022 aren't supported, because reading their battery can make the headset go silent.
 
 ### Mice
 
@@ -125,12 +196,92 @@ The Cloud III, the Cloud II Core, and the Cloud Flight 2 say that a cable is con
 | ASUS TUF Gaming Mini Miku Edition | USB receiver or USB cable | No |
 | ASUS TX Gaming Mouse | USB receiver | No |
 | ASUS TX Gaming Mouse Mini | USB receiver or USB cable | No |
+| HyperX Pulsefire Haste Wireless | USB receiver or USB cable | No |
+| HyperX Pulsefire Haste 2 Wireless | USB receiver or USB cable | No |
+| HyperX Pulsefire Haste 2 Mini Wireless | USB receiver | No |
+| HyperX Pulsefire Haste 2 Core Wireless | USB receiver | No |
+| SteelSeries Aerox 3 Wireless | USB receiver or USB cable | No |
+| SteelSeries Aerox 3 Wireless Gen 2 | USB receiver or USB cable | No |
+| SteelSeries Aerox 5 Wireless | USB receiver or USB cable | No |
+| SteelSeries Aerox 9 Wireless | USB receiver or USB cable | No |
+| SteelSeries Prime Wireless | USB receiver or USB cable | No |
+| SteelSeries Prime Mini Wireless | USB receiver or USB cable | No |
+| SteelSeries Rival 3 Wireless | USB receiver | No |
+| SteelSeries Rival 3 Wireless Gen 2 | USB receiver | No |
+| Corsair Dark Core RGB Pro | USB receiver or USB cable | No |
+| Corsair Dark Core RGB Pro SE | USB receiver or USB cable | No |
+| Corsair Darkstar Wireless | USB receiver or USB cable | No |
+| Corsair Harpoon RGB Wireless | USB receiver or USB cable | No |
+| Corsair Harpoon V2 Wireless | USB receiver or USB cable | No |
+| Corsair Ironclaw RGB Wireless | USB receiver or USB cable | No |
+| Corsair Ironclaw Wireless SE | USB receiver or USB cable | No |
+| Corsair Katar Pro Wireless | USB receiver | No |
+| Corsair M55 Wireless | USB receiver or USB cable | No |
+| Corsair M65 RGB Ultra Wireless | USB receiver or USB cable | No |
+| Corsair M75 Wireless | USB receiver or USB cable | No |
+| Corsair M75 Air Wireless | USB receiver or USB cable | No |
+| Corsair Nightsabre Wireless | USB receiver or USB cable | No |
+| Corsair Nightsword V2 Wireless | USB receiver or USB cable | No |
+| Corsair Sabre RGB Pro Wireless | USB receiver or USB cable | No |
+| Corsair Sabre v3 Pro Wireless | USB receiver or USB cable | No |
+| Corsair Scimitar Elite Wireless | USB receiver or USB cable | No |
+| Corsair Scimitar Elite Wireless SE | USB receiver or USB cable | No |
+| Corsair Sabre v2 Pro Wireless | USB receiver or USB cable | No |
+| Glorious Model D Wireless | USB receiver or USB cable | No |
+| Glorious Model D- Wireless | USB receiver or USB cable | No |
+| Glorious Model D 2 PRO | USB receiver or USB cable | No |
+| Glorious Model O Wireless | USB receiver or USB cable | No |
+| Glorious Model O- Wireless | USB receiver or USB cable | No |
+| Glorious Model O 2 Wireless | USB receiver | No |
+| Hitscan Hyperlight | USB receiver | No |
+| Kysona M600 | USB receiver or USB cable | No |
+| Kysona M600 V2 or Redragon G49 | USB receiver | No |
+| LAMZU Atlantis Mini | USB receiver or USB cable | No |
+| LAMZU Atlantis OG Champion | USB receiver or USB cable | No |
+| LAMZU Inca | USB receiver or USB cable | No |
+| LAMZU Maya | USB receiver or USB cable | No |
+| LAMZU Maya M | USB cable | No |
+| LAMZU Maya X | USB receiver or USB cable | No |
+| LAMZU Maya X V2 | USB receiver or USB cable | No |
+| LAMZU Mini | USB receiver or USB cable | No |
+| LAMZU Orcus | USB cable | No |
+| LAMZU Paro | USB receiver or USB cable | No |
+| LAMZU Tachi | USB receiver or USB cable | No |
+| LAMZU Tachi Lite | USB receiver or USB cable | No |
+| LAMZU Thorn | USB receiver or USB cable | No |
+| LAMZU Thorn V2 | USB receiver or USB cable | No |
+| Pulsar CrazyLight | USB receiver or USB cable | No |
+| Pulsar X2 V2, X2H, X2A, or Xlite V3 | USB receiver or USB cable | No |
+| Redragon M916 Pro | USB receiver or USB cable | No |
+| VXE Dragonfly R1 | USB receiver or USB cable | No |
+| VXE Dragonfly R1 SE+ | USB receiver or USB cable | No |
+| VXE Mad R | USB receiver or USB cable | No |
+| WLMouse Beast G | USB receiver or USB cable | No |
+| WLMouse Beast MAX | USB receiver or USB cable | No |
+| WLMouse Beast X 8K | USB receiver or USB cable | No |
+| WLMouse Beast X Mini | USB receiver or USB cable | No |
+| WLMouse Beast X Mini Pro | USB receiver or USB cable | No |
+| WLMouse Beast X Pro | USB receiver or USB cable | No |
+| WLMouse Beast X V2 | USB receiver | No |
+| WLMouse HUAN | USB receiver or USB cable | No |
+| WLMouse HUAN M | USB cable | No |
+| WLMouse STRIDER | USB receiver or USB cable | No |
+| WLMouse Sword X 8K | USB receiver or USB cable | No |
+| WLMouse YING | USB receiver or USB cable | No |
+| WLMouse (1K receiver) | USB receiver | No |
+| ZOWIE EC-CW | USB receiver or USB cable | No |
+| ZOWIE DW | USB receiver | No |
+| ZOWIE U2 | USB receiver | No |
 
 Logitech mice have [their own table](#logitech-mice-and-keyboards).
 
 The Razer HyperPolling Wireless Dongle has its own entry, because the mouse on it doesn't say which model it is. A Razer mouse and keyboard that share one receiver appear as two devices. So do an ASUS mouse and keyboard that share a ROG Omni Receiver.
 
-The ROG Pugio II, the ROG Strix Carry, and other older ASUS mice report their charge in steps of 25%.
+Some mice share a receiver that doesn't say which model it has. That is why there are entries such as **Pulsar CrazyLight** and **WLMouse (1K receiver)**.
+
+Up to seven Corsair devices can share a Slipstream receiver, and the receiver of a Corsair headset can take a mouse too. Each device appears under its own name.
+
+The ROG Pugio II, the ROG Strix Carry, and other older ASUS mice report their charge in steps of 25%. The SteelSeries Aerox 3, 5, and 9 and the Prime mice report in steps of 5%. The ZOWIE mice report a voltage, so their percentage is an estimate.
 
 ### Keyboards
 
@@ -155,6 +306,14 @@ The ROG Pugio II, the ROG Strix Carry, and other older ASUS mice report their ch
 | ASUS ROG Strix Scope II 96 | USB receiver or USB cable | No |
 | ASUS ROG Strix Scope II 96 RX | USB receiver or USB cable | No |
 | ASUS ROG Strix Scope RX TKL | USB receiver | No |
+| Corsair K57 RGB Wireless | USB receiver or USB cable | No |
+| Corsair K65 Plus Wireless | USB receiver or USB cable | No |
+| Corsair K70 Core TKL Wireless | USB receiver or USB cable | No |
+| Corsair K70 Pro Mini Wireless | USB receiver or USB cable | No |
+| Corsair K100 Air Wireless | USB receiver or USB cable | No |
+| Corsair MAKR 75 | USB receiver or USB cable | No |
+| Corsair Vanguard 96 Wireless | USB receiver or USB cable | No |
+| Corsair Vanguard 99 Air Wireless | USB receiver or USB cable | No |
 | AJAZZ AK820 MAX or AULA F108 Pro | USB receiver | No |
 | AJAZZ AK820 Pro | USB receiver | No |
 | AJAZZ AK980 V2 | USB receiver | No |
@@ -195,7 +354,7 @@ The ROG Pugio II, the ROG Strix Carry, and other older ASUS mice report their ch
 
 Logitech keyboards have [their own table](#logitech-mice-and-keyboards).
 
-The keyboards that are not from ASUS or Razer report their battery only while they use their USB receiver in the 2.4 GHz mode. Over Bluetooth, they appear if Windows shows their battery level. They don't say whether they charge.
+The keyboards that are not from ASUS, Corsair, or Razer report their battery only while they use their USB receiver in the 2.4 GHz mode. Over Bluetooth, they appear if Windows shows their battery level. They don't say whether they charge.
 
 Every Lemokey keyboard comes with the same receiver, the Lemokey Link, so they share one entry. The AJAZZ AK820 MAX and the AULA F108 Pro share one for the same reason.
 
@@ -207,6 +366,18 @@ Every Lemokey keyboard comes with the same receiver, the Lemokey Link, so they s
 | Sony DualSense Edge | USB cable, or Bluetooth in enhanced mode | No |
 | Sony DualShock 4 | USB cable, Sony's USB wireless adapter, or Bluetooth in enhanced mode | No |
 | Xbox Controller | Windows player slots 1 to 4, or Bluetooth | Yes, over Bluetooth |
+| 8BitDo Ultimate | USB receiver | No |
+| 8BitDo Ultimate 2 Wireless | USB receiver | No |
+| 8BitDo Ultimate 2C Wireless | USB receiver | No |
+| 8BitDo Pro 2 | USB cable or Bluetooth | No |
+| 8BitDo Pro 3 | USB cable or Bluetooth | No |
+| 8BitDo SN30 Pro | USB cable or Bluetooth | No |
+| Valve Steam Controller (2015) | USB receiver | No |
+| Valve Steam Controller (2026) | USB receiver or USB cable | No |
+
+The Xbox Controller entry covers every controller that Windows lists for XInput. An 8BitDo Ultimate controller in the mode for Xbox games has its own entry, with a percentage. If you also have an Xbox controller, the Xbox entry can show the 8BitDo controller as **Wired, no battery data**. The 8BitDo Pro 2, Pro 3, and SN30 Pro send their battery only after a game or Steam asks for full reports. Until then, they show **Basic mode, no battery data**.
+
+A Steam Controller over Bluetooth appears with [the other Bluetooth devices](#bluetooth-devices).
 
 ## Meter
 
@@ -294,7 +465,7 @@ While the mouse is on its cable, the receiver stays plugged in and has no mouse 
 | **Not connected** | Windows listed no matching HID device, the Bluetooth device is disconnected, or neither Bluetooth nor XInput found an Xbox controller. |
 | **Off or asleep** | The receiver is plugged in and says that it can't reach the headset, the mouse, or the keyboard. |
 | **Not responding** | Windows listed a matching device, but Tray Battery received no usable reading. |
-| **Basic mode, no battery data** | A PlayStation controller on Bluetooth sends reports without a battery level. |
+| **Basic mode, no battery data** | A PlayStation controller on Bluetooth, or an 8BitDo controller, sends reports without a battery level. |
 | **HID scan failed** | Windows couldn't list the HID interfaces. |
 | **Wired, no battery data** | XInput reported a wired controller and supplied no usable battery level. |
 | **No battery data** | Tray Battery couldn't determine the connection or battery level from XInput. |

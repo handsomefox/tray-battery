@@ -1,6 +1,8 @@
-//! Logitech mice, keyboards, and headsets, which all speak HID++.
+//! Logitech mice, keyboards, and headsets. Most of them speak HID++.
 
+mod astro_a50;
 mod battery;
+mod centurion;
 mod headsets;
 mod hidpp;
 pub(super) mod receiver;

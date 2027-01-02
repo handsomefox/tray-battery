@@ -41,6 +41,10 @@ impl fmt::Display for Percentage {
     }
 }
 
+/// Points on a discharge curve: millivolts, and the percentage that is left.
+/// Starts with the highest voltage.
+pub(crate) type Curve = [(u16, u8)];
+
 /// The four steps of the meter, which are also the four levels that
 /// `XInput` reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -75,6 +79,23 @@ pub(crate) enum Charge {
 }
 
 impl Charge {
+    /// Estimates the charge between the two nearest points of a curve.
+    pub(crate) fn from_voltage(millivolts: u16, curve: &Curve) -> Self {
+        let above = curve.iter().rev().find(|(point, _)| *point >= millivolts);
+        let below = curve.iter().find(|(point, _)| *point <= millivolts);
+        let percent = match (above, below) {
+            (Some(&(high, upper)), Some(&(low, lower))) if high > low => {
+                let rise = u32::from(upper - lower) * u32::from(millivolts - low);
+                let step = u32::from(high - low);
+                u32::from(lower) + (rise + step / 2) / step
+            }
+            (Some(&(_, percent)), _) | (None, Some(&(_, percent))) => percent.into(),
+            (None, None) => 0,
+        };
+        let percent = u8::try_from(percent).ok().and_then(Percentage::new);
+        Self::Estimate(percent.unwrap_or(Percentage::FULL))
+    }
+
     /// A percentage of `low_limit` or less is the last level.
     pub(crate) fn level(self, low_limit: Percentage) -> Level {
         match self {
@@ -206,5 +227,19 @@ mod tests {
             ..charging(50)
         };
         assert!(!cable.is_filling());
+    }
+
+    #[test]
+    fn a_voltage_lies_between_two_points() {
+        let curve = &[(4200, 100), (4000, 90), (3500, 0)];
+        let percent = |millivolts| {
+            let charge = Charge::from_voltage(millivolts, curve);
+            charge.percentage().unwrap().get()
+        };
+        assert_eq!(percent(5000), 100);
+        assert_eq!(percent(4200), 100);
+        assert_eq!(percent(4100), 95);
+        assert_eq!(percent(3500), 0);
+        assert_eq!(percent(1000), 0);
     }
 }

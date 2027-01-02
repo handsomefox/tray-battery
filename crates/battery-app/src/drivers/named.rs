@@ -16,7 +16,7 @@ const SEPARATOR: char = ':';
 /// Where a name can come from, by what it is called in a key.
 const SOURCES: [(&str, Source); 2] = [
     ("bluetooth", Source::Bluetooth),
-    ("logitech", Source::Logitech),
+    ("logitech", Source::Receiver),
 ];
 
 const KINDS: [(&str, Kind); 5] = [
@@ -34,7 +34,7 @@ pub(super) fn bluetooth(kind: Kind, name: &str) -> &'static Device {
 
 /// A device on a Logitech receiver or its cable, by the name that it reports.
 pub(super) fn logitech(kind: Kind, name: &str) -> &'static Device {
-    find_or_add("logitech", Source::Logitech, kind, name)
+    find_or_add("logitech", Source::Receiver, kind, name)
 }
 
 /// Returns the device for a key that an earlier run of the app saved.

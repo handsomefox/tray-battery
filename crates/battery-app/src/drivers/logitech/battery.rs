@@ -1,7 +1,7 @@
 //! The ways in which a HID++ device tells its charge.
 
 use super::hidpp::{Channel, Failure, Feature, Parameters, Register, Target};
-use crate::battery::{Battery, Charge, Level, Percentage, Power};
+use crate::battery::{Battery, Charge, Curve, Level, Percentage, Power};
 use crate::reading::Status;
 
 const UNIFIED_BATTERY: Feature = Feature(0x1004);
@@ -9,10 +9,6 @@ const BATTERY_STATUS: Feature = Feature(0x1000);
 const BATTERY_VOLTAGE: Feature = Feature(0x1001);
 /// What headsets have in place of the others.
 const VOLTAGE_MEASUREMENT: Feature = Feature(0x1f20);
-
-/// Points on a discharge curve: millivolts, and the percentage that is left.
-/// Starts with the highest voltage.
-pub(super) type Curve = [(u16, u8)];
 
 /// The curve that Solaar uses for mice and keyboards.
 const LITHIUM_CELL: &Curve = &[
@@ -78,7 +74,7 @@ pub(super) fn read_headset(channel: &mut Channel, curve: &Curve) -> Status {
     };
     match measure() {
         Ok([high, low, flags, ..]) if flags & ON != 0 => Status::Battery(Battery {
-            charge: Charge::Estimate(percent_left(curve, u16::from_be_bytes([high, low]))),
+            charge: Charge::from_voltage(u16::from_be_bytes([high, low]), curve),
             power: Some(if flags & CHARGING != 0 {
                 Power::Charging
             } else {
@@ -149,7 +145,7 @@ fn voltage([high, low, flags, ..]: Parameters) -> Option<Battery> {
     let charge = if power == Power::Full {
         Charge::Exact(Percentage::FULL)
     } else {
-        Charge::Estimate(percent_left(LITHIUM_CELL, millivolts))
+        Charge::from_voltage(millivolts, LITHIUM_CELL)
     };
     Some(Battery {
         charge,
@@ -207,25 +203,6 @@ fn register_level([level, state, ..]: Parameters) -> Option<Battery> {
     })
 }
 
-/// Finds the percentage between the two nearest points of a curve.
-fn percent_left(curve: &Curve, millivolts: u16) -> Percentage {
-    let above = curve.iter().rev().find(|(point, _)| *point >= millivolts);
-    let below = curve.iter().find(|(point, _)| *point <= millivolts);
-    let percent = match (above, below) {
-        (Some(&(high, upper)), Some(&(low, lower))) if high > low => {
-            let rise = u32::from(upper - lower) * u32::from(millivolts - low);
-            let step = u32::from(high - low);
-            u32::from(lower) + (rise + step / 2) / step
-        }
-        (Some(&(_, percent)), _) | (None, Some(&(_, percent))) => percent.into(),
-        (None, None) => 0,
-    };
-    u8::try_from(percent)
-        .ok()
-        .and_then(Percentage::new)
-        .unwrap_or(Percentage::FULL)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,15 +240,5 @@ mod tests {
         ] {
             assert_eq!(actual.as_deref(), expected);
         }
-    }
-
-    #[test]
-    fn a_voltage_lies_between_two_points() {
-        let percent = |millivolts| percent_left(LITHIUM_CELL, millivolts).get();
-        assert_eq!(percent(5000), 100);
-        assert_eq!(percent(4186), 100);
-        assert_eq!(percent(4127), 95);
-        assert_eq!(percent(3500), 0);
-        assert_eq!(percent(1000), 0);
     }
 }
