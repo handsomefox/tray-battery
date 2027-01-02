@@ -1,31 +1,19 @@
-//! The user's choices, and the text file that keeps them.
+//! The user's choices, and how `settings.json` keeps them.
 //!
 //! The app looks for every supported model and remembers the ones it finds, so
-//! a device keeps its place while it is unplugged. The file has a line for each
-//! remembered model, in display order: its key for a meter row, or the key
-//! after `tooltip:` or `off:`. The line `enhanced:dualsense` allows enhanced
-//! Bluetooth reports. `estimates:off` and `alerts:off` turn those off, and
-//! `alerts:full` turns on the alert for a full battery. The percentage after
-//! `low-limit:` is where a battery counts as low. A key after `low:` is a model
-//! whose low battery the user already knows about.
+//! a device keeps its place while it is unplugged.
 
 use std::fmt;
+
+use serde::{Deserialize, Serialize};
 
 use crate::battery::Percentage;
 use crate::drawing::meter::MAX_ROWS;
 use crate::drivers::{Device, by_key};
 
-const TOOLTIP_PREFIX: &str = "tooltip:";
-const OFF_PREFIX: &str = "off:";
-const ENHANCED_REPORTS: &str = "enhanced:dualsense";
-const NO_ESTIMATES: &str = "estimates:off";
-const NO_ALERTS: &str = "alerts:off";
-const FULL_ALERTS: &str = "alerts:full";
-const LOW_LIMIT_PREFIX: &str = "low-limit:";
-const LOW_PREFIX: &str = "low:";
-
 /// Where a model's readings show up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Visibility {
     /// On the tray icon, and wherever [`Panel`](Self::Panel) is.
     Icon,
@@ -50,14 +38,25 @@ impl fmt::Display for Visibility {
 }
 
 /// Whether to show a notification when a battery gets low, and when it is full.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct Alerts {
     pub(crate) low: bool,
     pub(crate) full: bool,
 }
 
+impl Default for Alerts {
+    fn default() -> Self {
+        Self {
+            low: true,
+            full: false,
+        }
+    }
+}
+
 /// The remembered models. At most [`MAX_ROWS`] of them are on the icon.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "File", into = "File")]
 pub(crate) struct Settings {
     devices: Vec<(&'static Device, Visibility)>,
     /// Whether the user allowed switching a `DualSense` to enhanced Bluetooth
@@ -79,89 +78,86 @@ impl Default for Settings {
             devices: Vec::new(),
             enhanced_reports: false,
             estimates: true,
-            alerts: Alerts {
-                low: true,
-                full: false,
-            },
+            alerts: Alerts::default(),
             low_limit: Percentage::DEFAULT_LOW_LIMIT,
             low: Vec::new(),
         }
     }
 }
 
+/// The contents of `settings.json`. A missing field keeps its default.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+struct File {
+    /// In display order.
+    devices: Vec<SavedDevice>,
+    enhanced_reports: bool,
+    estimates: bool,
+    alerts: Alerts,
+    low_limit: Percentage,
+    /// The keys of the models that had their low battery alert.
+    low: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SavedDevice {
+    key: String,
+    shown: Visibility,
+}
+
+impl Default for File {
+    fn default() -> Self {
+        Settings::default().into()
+    }
+}
+
+impl From<Settings> for File {
+    fn from(settings: Settings) -> Self {
+        let devices = settings.devices.iter().map(|(device, shown)| SavedDevice {
+            key: device.key.to_owned(),
+            shown: *shown,
+        });
+        let low = settings.low.iter().map(|device| device.key.to_owned());
+        Self {
+            devices: devices.collect(),
+            enhanced_reports: settings.enhanced_reports,
+            estimates: settings.estimates,
+            alerts: settings.alerts,
+            low_limit: settings.low_limit,
+            low: low.collect(),
+        }
+    }
+}
+
+impl From<File> for Settings {
+    /// Skips models and limits that this version does not know.
+    fn from(file: File) -> Self {
+        let devices = file.devices.iter();
+        let mut settings =
+            Self::with_devices(devices.map(|device| (device.key.as_str(), device.shown)));
+        settings.enhanced_reports = file.enhanced_reports;
+        settings.estimates = file.estimates;
+        settings.alerts = file.alerts;
+        if Percentage::LOW_LIMITS.contains(&file.low_limit) {
+            settings.low_limit = file.low_limit;
+        }
+        settings.low = file.low.iter().filter_map(|key| by_key(key)).collect();
+        settings
+    }
+}
+
 impl Settings {
-    /// Reads the saved text and skips lines that this version does not know.
-    pub(crate) fn parse(text: &str) -> Self {
+    /// Remembers the models with these keys, and leaves the rest at its default.
+    pub(crate) fn with_devices<'a>(
+        devices: impl IntoIterator<Item = (&'a str, Visibility)>,
+    ) -> Self {
         let mut settings = Self::default();
-        for line in text.lines() {
-            match line {
-                ENHANCED_REPORTS => settings.enhanced_reports = true,
-                NO_ESTIMATES => settings.estimates = false,
-                NO_ALERTS => settings.alerts.low = false,
-                FULL_ALERTS => settings.alerts.full = true,
-                _ => settings.parse_line(line),
+        for (key, visibility) in devices {
+            if let Some(device) = by_key(key) {
+                settings.add(device, visibility);
             }
         }
         settings
-    }
-
-    /// Reads a line that has a value after its prefix.
-    fn parse_line(&mut self, line: &str) {
-        if let Some(key) = line.strip_prefix(LOW_PREFIX) {
-            if let Some(device) = by_key(key) {
-                self.set_low(device, true);
-            }
-            return;
-        }
-        if let Some(limit) = line.strip_prefix(LOW_LIMIT_PREFIX) {
-            let mut limits = Percentage::LOW_LIMITS.into_iter();
-            if let Some(known) = limits.find(|known| known.get().to_string() == limit) {
-                self.low_limit = known;
-            }
-            return;
-        }
-        let (key, visibility) = if let Some(key) = line.strip_prefix(TOOLTIP_PREFIX) {
-            (key, Visibility::Panel)
-        } else if let Some(key) = line.strip_prefix(OFF_PREFIX) {
-            (key, Visibility::Off)
-        } else {
-            (line, Visibility::Icon)
-        };
-        if let Some(device) = by_key(key) {
-            self.add(device, visibility);
-        }
-    }
-
-    /// Returns the text to save, which [`parse`](Self::parse) reads back.
-    pub(crate) fn to_text(&self) -> String {
-        let devices = self.devices.iter().map(|(device, visibility)| {
-            let prefix = match visibility {
-                Visibility::Icon => "",
-                Visibility::Panel => TOOLTIP_PREFIX,
-                Visibility::Off => OFF_PREFIX,
-            };
-            format!("{prefix}{}\n", device.key)
-        });
-        let switches = [
-            (self.enhanced_reports, ENHANCED_REPORTS),
-            (!self.estimates, NO_ESTIMATES),
-            (!self.alerts.low, NO_ALERTS),
-            (self.alerts.full, FULL_ALERTS),
-        ]
-        .into_iter()
-        .filter(|(is_written, _)| *is_written)
-        .map(|(_, line)| format!("{line}\n"));
-        let low_limit = (self.low_limit != Percentage::DEFAULT_LOW_LIMIT)
-            .then(|| format!("{LOW_LIMIT_PREFIX}{}\n", self.low_limit.get()));
-        let low = self
-            .low
-            .iter()
-            .map(|device| format!("{LOW_PREFIX}{}\n", device.key));
-        devices
-            .chain(switches)
-            .chain(low_limit)
-            .chain(low)
-            .collect()
     }
 
     /// Every remembered model, in display order.
@@ -273,40 +269,52 @@ mod tests {
     }
 
     #[test]
-    fn the_file_format_of_every_release_still_loads() {
-        // 0.2 wrote bare keys, 0.4 added `tooltip:`, and 0.6 `enhanced:`.
-        let text = "viper-v3-pro\r\ntooltip:xinput\r\ntooltip:dualsense\r\nenhanced:dualsense";
-        let settings = Settings::parse(text);
-        assert!(settings.enhanced_reports);
-        assert!(settings.estimates && settings.alerts.low && !settings.alerts.full);
-        assert_eq!(settings.low_limit(), Percentage::DEFAULT_LOW_LIMIT);
-        assert_eq!(settings.shown().count(), 3);
-        assert_eq!(settings.on_icon().count(), 1);
+    fn saved_settings_read_back() {
+        let settings = Settings {
+            enhanced_reports: true,
+            estimates: false,
+            alerts: Alerts {
+                low: false,
+                full: true,
+            },
+            low_limit: Percentage::LOW_LIMITS[2],
+            low: vec![device("viper-v3-pro")],
+            ..Settings::with_devices([
+                ("dualsense", Visibility::Panel),
+                ("viper-v3-pro", Visibility::Icon),
+                ("xinput", Visibility::Off),
+            ])
+        };
+        let text = serde_json::to_string(&settings).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
     }
 
     #[test]
-    fn saved_text_reads_back_in_the_same_order() {
-        let text = "tooltip:dualsense\nviper-v3-pro\noff:xinput\nenhanced:dualsense\n\
-                    estimates:off\nalerts:off\nalerts:full\nlow-limit:30\nlow:viper-v3-pro\n";
-        let mut settings = Settings::parse(text);
-        assert_eq!(settings.to_text(), text);
-        assert_eq!(settings.shown().count(), 2);
-        assert!(!settings.set_low(device("viper-v3-pro"), true));
-        assert!(settings.set_low(device("viper-v3-pro"), false));
-    }
-
-    #[test]
-    fn unknown_and_repeated_lines_are_skipped() {
-        let settings =
-            Settings::parse("future-mouse\n\nxinput\noff:xinput\nenhanced:other\nlow-limit:5\n");
-        assert_eq!(settings.to_text(), "xinput\n");
+    fn a_file_with_unknown_and_missing_parts_loads() {
+        let text = r#"{
+            "devices": [
+                { "key": "future-mouse", "shown": "icon" },
+                { "key": "xinput", "shown": "panel" },
+                { "key": "xinput", "shown": "off" }
+            ],
+            "low_limit": 5,
+            "low": ["future-mouse"],
+            "future": 1
+        }"#;
+        assert_eq!(
+            serde_json::from_str::<Settings>(text).unwrap(),
+            Settings::with_devices([("xinput", Visibility::Panel)])
+        );
+        let empty = serde_json::from_str::<Settings>("{}").unwrap();
+        assert_eq!(empty, Settings::default());
     }
 
     #[test]
     fn a_lower_limit_gets_its_own_alert() {
         let [lowest, _, highest] = Percentage::LOW_LIMITS;
-        let mut settings = Settings::parse("viper-v3-pro\nlow:viper-v3-pro\n");
+        let mut settings = Settings::default();
         settings.set_low_limit(highest);
+        assert!(settings.set_low(device("viper-v3-pro"), true));
         assert!(!settings.set_low(device("viper-v3-pro"), true));
         settings.set_low_limit(lowest);
         assert!(settings.set_low(device("viper-v3-pro"), true));
@@ -317,19 +325,26 @@ mod tests {
         let mut settings = Settings::default();
         assert!(settings.remember(device("dualsense")));
         assert!(settings.remember(device("inzone-h9-ii")));
-        assert_eq!(settings.to_text(), "tooltip:dualsense\ninzone-h9-ii\n");
+        let found = [
+            ("dualsense", Visibility::Panel),
+            ("inzone-h9-ii", Visibility::Icon),
+        ];
+        assert_eq!(settings, Settings::with_devices(found));
         // A choice survives later scans.
         settings.set(device("inzone-h9-ii"), Visibility::Off);
         assert!(!settings.remember(device("inzone-h9-ii")));
-        assert_eq!(settings.to_text(), "tooltip:dualsense\noff:inzone-h9-ii\n");
+        assert_eq!(
+            settings.visibility(device("inzone-h9-ii")),
+            Some(Visibility::Off)
+        );
         settings.forget(device("inzone-h9-ii"));
         assert!(settings.remember(device("inzone-h9-ii")));
     }
 
     #[test]
     fn a_full_meter_sends_the_rest_to_the_tooltip() {
-        let every_key: Vec<_> = catalog().map(|device| device.key).collect();
-        let mut settings = Settings::parse(&every_key.join("\n"));
+        let mut settings =
+            Settings::with_devices(catalog().map(|device| (device.key, Visibility::Icon)));
         assert_eq!(settings.on_icon().count(), MAX_ROWS);
         assert_eq!(settings.shown().count(), catalog().count());
 

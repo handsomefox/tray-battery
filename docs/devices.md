@@ -243,9 +243,9 @@ Windows limits the tooltip to 127 characters. If the readings don't fit, the too
 
 ## Time estimates
 
-Tray Battery measures how long each percentage point takes, and multiplies that by the points that are left. Draining and charging have separate speeds. An estimate appears after three measured points. The first change only starts the measurement, so that takes four points of use. PlayStation controllers report in steps of ten points, so their estimate appears after the second step.
+Tray Battery measures how long each percentage point takes, and multiplies that by the points that are left. Draining and charging have separate speeds, and so does every tenth of the battery, because many batteries charge slower near 100%. An estimate appears after three measured points. The first change only starts the measurement, so that takes four points of use. PlayStation controllers report in steps of ten points, so their estimate appears after the second step.
 
-While a device stays in use, the time goes down and not up, unless a new estimate is more than a quarter longer. Newer measurements count more than older ones, so the estimate follows a battery that ages. Charging slows down near 100%, and the estimate doesn't account for that.
+While a device stays in use, the time goes down and not up, unless a new estimate is more than a quarter longer. Until Tray Battery has seen a tenth of the battery drain or charge, it uses the average of the others. So the first **Full in** estimate can be too short. Newer measurements count more than older ones, so the estimate follows a battery that ages.
 
 These devices have no estimate:
 

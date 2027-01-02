@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn the_time_left_replaces_the_connection() {
         let device = by_key("viper-v3-pro").unwrap();
-        let mut history = History::parse("viper-v3-pro 36000 10 600 10");
+        let mut history = History::with_rates([("viper-v3-pro", 60, 1)]);
         let mut row = |power| {
             let reading = Reading::Scanned(vec![unit(Connection::Wireless, charged(60, power))]);
             history.observe(device, &reading, Instant::now());

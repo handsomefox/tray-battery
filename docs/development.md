@@ -40,7 +40,7 @@ The value `1` simulates a usual set of devices, and `2` simulates several contro
 8. Exit, and start the app with the value `2`. Check that the panel lists three **Sony DualSense** controllers, and that the mouse reads **Off or asleep**. Put five models on the icon. Then click the gear, open **Devices** and **Sony DualShock 4**, and check that **Show on the tray icon** is unavailable.
 9. Exit, and run `Remove-Item Env:TRAY_BATTERY_DEMO`.
 
-Then start the app without the variable. Check that a second launch adds no second icon, and that a remembered device reads **Not connected** while it is unplugged. To see the welcome notification, exit the app and move `%LOCALAPPDATA%\tray-battery\devices.txt` to another folder first.
+Then start the app without the variable. Check that a second launch adds no second icon, and that a remembered device reads **Not connected** while it is unplugged. To see the welcome notification, exit the app and move `%LOCALAPPDATA%\tray-battery\settings.json` to another folder first.
 
 To test an update, set `APP_UPDATE_PRETEND_VERSION` to an older version, such as `0.5.0`, before you start a debug build. Choose **Check for updates** and click **Update to version**. This replaces the debug executable with the latest release.
 

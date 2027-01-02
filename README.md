@@ -61,7 +61,7 @@ When a battery drops to 20%, Windows shows one notification. Click it to open th
 - **Fully charged** adds a notification when a charging device is full. It starts off.
 - **Low battery level** sets the limit to 10%, 20%, or 30%. It applies to the notification and to the red color.
 
-To make the estimates, Tray Battery measures how fast each model drains and charges. It saves those totals and the last reading in `%LOCALAPPDATA%\tray-battery\history.txt`, without the times when you used the device. **Forget this device** deletes them for that model.
+To make the estimates, Tray Battery measures how fast each model drains and charges. It saves those speeds and the last reading in `%LOCALAPPDATA%\tray-battery\history.json`, without the times when you used the device. **Forget this device** deletes them for that model.
 
 ## Choose what appears on the icon
 
@@ -75,7 +75,7 @@ The icon fits five models. If it is full, choose **Show only in the panel** for 
 
 An unplugged device keeps its place. To remove it, click it and choose **Forget this device**. It comes back when you connect it again.
 
-Tray Battery saves your choices in `%LOCALAPPDATA%\tray-battery\devices.txt`.
+Tray Battery saves your choices in `%LOCALAPPDATA%\tray-battery\settings.json`.
 
 ## Restore a missing reading
 

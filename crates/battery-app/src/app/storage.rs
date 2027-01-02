@@ -1,15 +1,18 @@
-//! The files in `%LOCALAPPDATA%\tray-battery`: `devices.txt` for the settings,
-//! and `history.txt` for how long the batteries last and their last readings.
+//! The files in `%LOCALAPPDATA%\tray-battery`: `settings.json` for the choices
+//! of the user, and `history.json` for how long the batteries last and their last readings.
 
 use std::fs;
 use std::io;
 use std::path::PathBuf;
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
 use super::{ID, dialog};
 use crate::history::History;
 use crate::settings::Settings;
 
-const SETTINGS: &str = "devices";
+const SETTINGS: &str = "settings";
 const HISTORY: &str = "history";
 
 pub(super) struct Storage {
@@ -45,40 +48,40 @@ impl Storage {
         };
         let settings = storage.load(SETTINGS).unwrap_or_else(|error| {
             dialog::error("Your settings could not be loaded", &error.to_string());
-            Some(String::new())
+            Some(Settings::default())
         });
         let history = storage.load(HISTORY).ok().flatten().unwrap_or_default();
         Saved {
             storage,
             is_first_launch: settings.is_none(),
-            settings: Settings::parse(&settings.unwrap_or_default()),
-            history: History::parse(&history),
+            settings: settings.unwrap_or_default(),
+            history,
         }
     }
 
     /// Returns `None` if there is no file yet.
-    fn load(&self, name: &str) -> io::Result<Option<String>> {
+    fn load<T: DeserializeOwned>(&self, name: &str) -> io::Result<Option<T>> {
         let Some(folder) = &self.folder else {
             return Err(io::Error::other(
                 "Windows did not say where the local app data folder is.",
             ));
         };
-        match fs::read(folder.join(name).with_extension("txt")) {
-            Ok(text) => Ok(Some(String::from_utf8_lossy(&text).into_owned())),
+        match fs::read(folder.join(name).with_extension("json")) {
+            Ok(text) => Ok(Some(serde_json::from_slice(&text)?)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         }
     }
 
     pub(super) fn save(&self, settings: &Settings) -> io::Result<()> {
-        self.write(SETTINGS, &settings.to_text())
+        self.write(SETTINGS, settings)
     }
 
     pub(super) fn save_history(&self, history: &History) -> io::Result<()> {
-        self.write(HISTORY, &history.to_text())
+        self.write(HISTORY, history)
     }
 
-    fn write(&self, name: &str, text: &str) -> io::Result<()> {
+    fn write(&self, name: &str, contents: &impl Serialize) -> io::Result<()> {
         let Some(folder) = &self.folder else {
             return Ok(());
         };
@@ -86,7 +89,7 @@ impl Storage {
         // Replace the file in one step, so that a crash leaves the old one.
         let file = folder.join(name);
         let temporary = file.with_extension("tmp");
-        fs::write(&temporary, text)?;
-        fs::rename(temporary, file.with_extension("txt"))
+        fs::write(&temporary, serde_json::to_vec_pretty(contents)?)?;
+        fs::rename(temporary, file.with_extension("json"))
     }
 }

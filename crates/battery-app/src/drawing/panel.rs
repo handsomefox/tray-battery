@@ -405,12 +405,12 @@ impl Layout {
 mod tests {
     use super::lines::Palette;
     use super::*;
-    use crate::battery::{Charge, Percentage};
+    use crate::battery::{Charge, Level, Percentage};
     use crate::drawing::Theme;
     use crate::drivers::{Device, by_key, catalog};
     use crate::labels::{Row, Tone};
     use crate::pages::Update;
-    use crate::settings::Settings;
+    use crate::settings::{Settings, Visibility};
 
     const SCREEN: Area = Area {
         left: 0,
@@ -458,8 +458,7 @@ mod tests {
 
     /// Every supported device in every place.
     fn full_settings() -> Settings {
-        let keys: Vec<_> = catalog().map(|device| device.key).collect();
-        Settings::parse(&keys.join("\n"))
+        Settings::with_devices(catalog().map(|device| (device.key, Visibility::Icon)))
     }
 
     #[test]
@@ -504,7 +503,7 @@ mod tests {
             readings([
                 row(percent(18), Tone::Low),
                 row(percent(86), Tone::Charging),
-                row(Charge::parse("Medium"), Tone::Normal),
+                row(Some(Charge::Coarse(Level::Medium)), Tone::Normal),
                 row(None, Tone::Old),
             ]),
             many(0),
@@ -583,7 +582,7 @@ mod tests {
         assert_eq!(layout.target_at(&page, gear.left - 1, gear.top), None);
 
         // A heading does nothing, and neither does a model that is not there.
-        let page = Page::devices(&Settings::parse("xinput"));
+        let page = Page::devices(&Settings::with_devices([("xinput", Visibility::Icon)]));
         let layout = Layout::new(&page, SCALE, panel(&many(2)), 0);
         assert_eq!(layout.target_at(&page, 100, HEADER + HEADING), entry(1));
         let model = layout.entries[3];

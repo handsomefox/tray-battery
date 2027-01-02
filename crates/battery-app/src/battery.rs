@@ -2,8 +2,11 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 /// A whole percentage from 0 to 100.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "u8")]
 pub(crate) struct Percentage(u8);
 
 impl Percentage {
@@ -24,6 +27,14 @@ impl Percentage {
     }
 }
 
+impl TryFrom<u8> for Percentage {
+    type Error = &'static str;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        Self::new(value).ok_or("a percentage above 100")
+    }
+}
+
 impl fmt::Display for Percentage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}%", self.0)
@@ -32,7 +43,8 @@ impl fmt::Display for Percentage {
 
 /// The four steps of the meter, which are also the four levels that
 /// `XInput` reports.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Level {
     Empty,
     Low,
@@ -52,7 +64,8 @@ impl fmt::Display for Level {
 }
 
 /// How full the battery is, as precisely as the device says and no more.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Charge {
     Exact(Percentage),
     /// The midpoint of the range that the device reported.
@@ -62,21 +75,6 @@ pub(crate) enum Charge {
 }
 
 impl Charge {
-    /// Reads the text that [`Display`](fmt::Display) writes.
-    pub(crate) fn parse(text: &str) -> Option<Self> {
-        if let Some(number) = text.strip_suffix('%') {
-            let (number, kind): (_, fn(Percentage) -> Self) = match number.strip_prefix('~') {
-                Some(number) => (number, Self::Estimate),
-                None => (number, Self::Exact),
-            };
-            return Percentage::new(number.parse().ok()?).map(kind);
-        }
-        [Level::Empty, Level::Low, Level::Medium, Level::Full]
-            .map(Self::Coarse)
-            .into_iter()
-            .find(|charge| charge.to_string() == text)
-    }
-
     /// A percentage of `low_limit` or less is the last level.
     pub(crate) fn level(self, low_limit: Percentage) -> Level {
         match self {
@@ -184,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn text_shows_how_precise_the_reading_is_and_reads_back() {
+    fn text_shows_how_precise_the_reading_is() {
         let percent = Percentage::new(65).unwrap();
         for (charge, text) in [
             (Charge::Exact(percent), "65%"),
@@ -192,10 +190,6 @@ mod tests {
             (Charge::Coarse(Level::Medium), "Medium"),
         ] {
             assert_eq!(charge.to_string(), text);
-            assert_eq!(Charge::parse(text), Some(charge));
-        }
-        for bad in ["", "65", "101%", "~Medium", "Half"] {
-            assert_eq!(Charge::parse(bad), None, "{bad}");
         }
     }
 

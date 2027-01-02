@@ -540,7 +540,12 @@ mod tests {
 
     #[test]
     fn the_settings_say_what_is_on() {
-        let settings = Settings::parse("viper-v3-pro\noff:dualsense\nalerts:off\nlow-limit:30");
+        let mut settings = Settings::with_devices([
+            ("viper-v3-pro", Visibility::Icon),
+            ("dualsense", Visibility::Off),
+        ]);
+        settings.alerts.low = false;
+        settings.set_low_limit(Percentage::LOW_LIMITS[2]);
         let page = Page::settings(&settings, true);
         assert_eq!(
             spoken(&page),
@@ -627,22 +632,23 @@ mod tests {
 
     #[test]
     fn a_device_can_be_forgotten_only_when_it_does_not_come_back_at_once() {
-        let can_forget = |text: &str, is_gone| {
+        let can_forget = |visibility, is_gone| {
             let mouse = device("viper-v3-pro");
-            let page = Page::device(&Settings::parse(text), mouse, is_gone);
+            let settings = Settings::with_devices([(mouse.key, visibility)]);
+            let page = Page::device(&settings, mouse, is_gone);
             page.entries
                 .iter()
                 .any(|entry| entry.action == Some(Action::Forget(mouse)))
         };
-        assert!(!can_forget("viper-v3-pro", false));
-        assert!(can_forget("viper-v3-pro", true));
-        assert!(can_forget("off:viper-v3-pro", false));
+        assert!(!can_forget(Visibility::Icon, false));
+        assert!(can_forget(Visibility::Icon, true));
+        assert!(can_forget(Visibility::Off, false));
     }
 
     #[test]
     fn a_full_icon_takes_no_other_device() {
-        let keys: Vec<_> = catalog().map(|device| device.key).collect();
-        let settings = Settings::parse(&keys.join("\n"));
+        let settings =
+            Settings::with_devices(catalog().map(|device| (device.key, Visibility::Icon)));
         let action = |device| Page::device(&settings, device, false).entries[0].action;
         let on_icon = settings.on_icon().next().unwrap();
         let other = settings.shown().last().unwrap();

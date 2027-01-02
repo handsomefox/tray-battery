@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use super::Readings;
 use crate::battery::{Battery, Charge, Level, Percentage, Power};
-use crate::drivers::Device;
 use crate::drivers::microsoft::xbox::{self, Slot};
+use crate::drivers::{Device, by_key};
 use crate::history::History;
 use crate::reading::{Connection, Reading, Status, Unit};
-use crate::settings::Settings;
+use crate::settings::{Settings, Visibility};
 
 pub(super) fn is_on() -> bool {
     number().is_some()
@@ -39,18 +39,30 @@ pub(super) fn readings(devices: &[&'static Device]) -> Readings {
 /// Remembers a headset that is not connected, a controller that is off, and a
 /// device that is not in the catalog.
 pub(super) fn settings() -> Settings {
-    Settings::parse(
-        "inzone-h9-ii\nviper-v3-pro\ntooltip:dualsense\ntooltip:xinput\n\
-         tooltip:cloud-iii-wireless\noff:dualshock-4\n\
-         tooltip:lemokey-link\ntooltip:bluetooth-headset:WH-1000XM5",
-    )
+    use Visibility::{Icon, Off, Panel};
+    Settings::with_devices([
+        ("inzone-h9-ii", Icon),
+        ("viper-v3-pro", Icon),
+        ("dualsense", Panel),
+        ("xinput", Panel),
+        ("cloud-iii-wireless", Panel),
+        ("dualshock-4", Off),
+        ("lemokey-link", Panel),
+        ("bluetooth-headset:WH-1000XM5", Panel),
+    ])
 }
 
 pub(super) fn history() -> History {
-    History::parse(
-        "inzone-h9-ii 90000 80 3600 40\nviper-v3-pro 60000 50 0 0\n\
-         dualsense 14000 50 0 0\ncloud-iii-wireless 0 0 0 0 40%",
-    )
+    let mut history = History::with_rates([
+        ("inzone-h9-ii", 19, 2),
+        ("viper-v3-pro", 20, 1),
+        ("dualsense", 5, 2),
+    ]);
+    if let Some(headset) = by_key("cloud-iii-wireless") {
+        let reading = Reading::Scanned(vec![unit(Connection::Wireless, exact(40), None)]);
+        history.remember(headset, &reading);
+    }
+    history
 }
 
 fn usual_units(key: &str, charge: u8) -> Vec<Unit> {

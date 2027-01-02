@@ -650,7 +650,7 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::battery::Percentage;
+    use crate::battery::{Level, Percentage};
     use crate::drivers::Kind;
 
     #[test]
@@ -683,7 +683,7 @@ mod tests {
         assert_eq!(filled(percent(40)), 40);
         assert_eq!(filled(percent(0)), 3);
         assert_eq!(filled(None), 0);
-        let medium = filled(Charge::parse("Medium"));
+        let medium = filled(Some(Charge::Coarse(Level::Medium)));
         assert!((68..=75).contains(&medium), "{medium}");
     }
 }

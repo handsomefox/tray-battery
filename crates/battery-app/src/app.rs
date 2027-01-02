@@ -757,6 +757,10 @@ mod tests {
         Readings::from([(device("viper-v3-pro"), Reading::Scanned(vec![unit]))])
     }
 
+    fn on_icon(keys: &[&str]) -> Settings {
+        Settings::with_devices(keys.iter().map(|key| (*key, Visibility::Icon)))
+    }
+
     #[test]
     fn found_devices_appear_where_their_kind_belongs() {
         let mut state = State::new(Settings::default(), History::default());
@@ -773,8 +777,11 @@ mod tests {
         state.update(readings());
         state.update(readings());
         assert_eq!(
-            state.settings.to_text(),
-            "inzone-h9-ii\ntooltip:dualsense\n"
+            state.settings,
+            Settings::with_devices([
+                ("inzone-h9-ii", Visibility::Icon),
+                ("dualsense", Visibility::Panel),
+            ])
         );
         assert_eq!(state.meter_rows(), [Some(headset)]);
         assert_eq!(
@@ -786,7 +793,7 @@ mod tests {
     #[test]
     fn an_unplugged_device_keeps_its_row_but_leaves_the_tooltip() {
         let mut state = State::new(
-            Settings::parse("inzone-h9-ii\nviper-v3-pro"),
+            on_icon(&["inzone-h9-ii", "viper-v3-pro"]),
             History::default(),
         );
         let mouse = battery(65, Power::NotCharging);
@@ -807,7 +814,7 @@ mod tests {
     #[test]
     fn a_device_that_is_off_is_not_drawn() {
         let mut state = State::new(
-            Settings::parse("inzone-h9-ii\nviper-v3-pro"),
+            on_icon(&["inzone-h9-ii", "viper-v3-pro"]),
             History::default(),
         );
         state.settings.set(device("inzone-h9-ii"), Visibility::Off);
@@ -817,7 +824,7 @@ mod tests {
 
     #[test]
     fn a_low_battery_gets_one_alert_until_it_is_charged() {
-        let history = History::parse("viper-v3-pro 36000 10 0 0");
+        let history = History::with_rates([("viper-v3-pro", 60, 1)]);
         let mut state = State::new(Settings::default(), history);
         let mut alerts = |percent, power| {
             state.update(mouse(percent, power));
@@ -842,7 +849,8 @@ mod tests {
 
     #[test]
     fn a_full_battery_gets_one_alert_for_each_charge() {
-        let settings = Settings::parse("viper-v3-pro\nalerts:full");
+        let mut settings = on_icon(&["viper-v3-pro"]);
+        settings.alerts.full = true;
         let mut state = State::new(settings, History::default());
         let mut alerts = |percent, power| {
             state.update(mouse(percent, power));
@@ -871,7 +879,8 @@ mod tests {
 
     #[test]
     fn a_failed_alert_comes_again() {
-        let settings = Settings::parse("viper-v3-pro\nalerts:full");
+        let mut settings = on_icon(&["viper-v3-pro"]);
+        settings.alerts.full = true;
         let mut state = State::new(settings, History::default());
         for readings in [[60, 100], [60, 10]] {
             let [before, after] = readings;
@@ -893,8 +902,10 @@ mod tests {
 
     #[test]
     fn estimates_and_alerts_can_be_turned_off() {
-        let settings = Settings::parse("viper-v3-pro\nestimates:off\nalerts:off");
-        let history = History::parse("viper-v3-pro 36000 10 0 0");
+        let mut settings = on_icon(&["viper-v3-pro"]);
+        settings.estimates = false;
+        settings.alerts.low = false;
+        let history = History::with_rates([("viper-v3-pro", 60, 1)]);
         let mut state = State::new(settings, history);
         state.update(mouse(10, Power::NotCharging));
         state.learn(Instant::now());
