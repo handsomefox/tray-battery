@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0
+
+- Tray Battery shows Bluetooth headsets, mice, keyboards, and other devices, if Windows shows their battery level. They appear under the name that they have in Windows.
+- Logitech mice and keyboards work on a Lightspeed, Logi Bolt, Unifying, or Nano receiver and on a USB cable. So do the G533, G535, G733, G933, G935, G PRO, and PRO X Wireless headsets.
+- 46 more Razer mice and keyboards are supported, and so is a receiver that a Razer mouse and keyboard share.
+- ASUS ROG mice and keyboards are supported, and so are the ROG Delta II and ROG Pelta headsets.
+- Lemokey keyboards work on the Lemokey Link receiver. 36 other keyboards with a similar receiver are supported too, such as the NuPhy Air75 V2 and the EPOMAKER P75.
+- The Sony INZONE H5, the HyperX Cloud Flight 2 and Cloud II Core Wireless, and a DualShock 4 on Sony's USB wireless adapter are supported.
+- **Settings** → **Devices** lists your own devices, and links to the list of every supported model.
+
+Nobody has tested the new devices with real hardware yet. [Supported devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md) says which models were tested. [Report a problem](https://github.com/handsomefox/tray-battery/issues) if yours doesn't work.
+
 ## 1.1.0
 
 - **Settings** → **Notifications** has a new switch, **Fully charged**. It shows a notification when a charging device reaches 100%. It starts off.
