@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- With one or two devices on the tray icon, the batteries have a gray outline. It was white and drew attention away from the color of the charge.
+- The Logitech PRO X2 SUPERSTRIKE is supported on its receiver. Nobody has tested it with real hardware yet.
+- [Supported devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#logitech-mice-and-keyboards) names the best-known Logitech mice and keyboards, such as the G502, the G PRO X SUPERLIGHT, and the MX Master. Version 1.2.0 already had the code for them, but the list didn't mention them.
+
 ## 1.2.0
 
 - Tray Battery shows Bluetooth headsets, mice, keyboards, and other devices, if Windows shows their battery level. They appear under the name that they have in Windows.
