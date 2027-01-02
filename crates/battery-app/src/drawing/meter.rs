@@ -10,6 +10,8 @@ use crate::battery::{Battery, Charge, Level, Percentage, Power};
 pub(crate) const MAX_ROWS: usize = 5;
 /// An outline needs two pixels of the height of a row.
 const MAX_OUTLINES: usize = 2;
+/// A bright outline would draw the eye away from the color of the charge.
+const OUTLINE_OPACITY: f32 = 0.45;
 
 /// A device that reports only levels has this many.
 pub(super) const LEVELS: usize = 4;
@@ -77,7 +79,7 @@ pub(crate) fn draw(
         let empty = theme.ink().faded(EMPTY_OPACITY);
         let space = if rows.len() <= MAX_OUTLINES {
             let ink = if battery.is_some() {
-                theme.ink()
+                theme.ink().faded(OUTLINE_OPACITY)
             } else {
                 empty
             };
@@ -243,7 +245,7 @@ mod tests {
         [red, green, blue, alpha]
     }
 
-    const INK: [u8; 4] = [255; 4];
+    const OUTLINE: [u8; 4] = [255, 255, 255, 115];
     const FAINT: [u8; 4] = [255, 255, 255, 71];
     const CLEAR: [u8; 4] = [0; 4];
     const RED: [u8; 4] = [0xff, 0x5c, 0x66, 255];
@@ -255,8 +257,8 @@ mod tests {
         let low = Some(battery(10, Power::OnBattery));
         let image = dark(&[full, low], Frame::default()).unwrap();
         let line = |y| [0, 2, 7, 13, 14, 15].map(|x| pixel(&image, x, y));
-        assert_eq!(line(3), [INK, GREEN, GREEN, GREEN, INK, INK]);
-        assert_eq!(line(12), [INK, CLEAR, CLEAR, CLEAR, INK, INK]);
+        assert_eq!(line(3), [OUTLINE, GREEN, GREEN, GREEN, OUTLINE, OUTLINE]);
+        assert_eq!(line(12), [OUTLINE, CLEAR, CLEAR, CLEAR, OUTLINE, OUTLINE]);
         assert_eq!(pixel(&image, 1, 12), RED);
         // Nothing is between them.
         assert_eq!(pixel(&image, 7, 7), CLEAR);
@@ -269,7 +271,7 @@ mod tests {
         // The middle of each row, at the left.
         assert_eq!([2, 8, 13].map(|y| pixel(&image, 1, y)), [RED, FAINT, RED]);
         let image = dark(&[low, None], Frame::default()).unwrap();
-        assert_eq!([3, 12].map(|y| pixel(&image, 0, y)), [INK, FAINT]);
+        assert_eq!([3, 12].map(|y| pixel(&image, 0, y)), [OUTLINE, FAINT]);
         assert_eq!(dark(&[None, None], Frame::default()), None);
         assert_eq!(dark(&[], Frame::default()), None);
     }
