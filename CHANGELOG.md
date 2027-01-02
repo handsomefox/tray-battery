@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0
+
+**Your settings start fresh with this version.** Tray Battery saves them in a new format and doesn't read the old files. It finds your connected devices again by itself. Choose again which ones are on the icon, and turn on **Enhanced DualSense reports** again if you used it.
+
+Tray Battery supports about 150 more models. Nobody has tested them with real hardware yet. [Supported devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md) has the full list.
+
+- Headsets: SteelSeries Arctis and Arctis Nova, Corsair Void, HS70, HS80, and Virtuoso, Logitech G PRO X 2, G522, and G325, ASTRO A50 and A20 X, HyperX Cloud II, Cloud III S, Cloud Alpha, Cloud Alpha 2, and Cloud Stinger 3, Razer BlackShark V3 and BlackShark V2 Pro (2020), Sony INZONE Buds, Audeze Maxwell, JBL Quantum, Turtle Beach Stealth 700 Gen 3, and Alienware.
+- Mice: SteelSeries Aerox, Prime, and Rival 3, Corsair, HyperX Pulsefire Haste, Glorious, LAMZU, WLMouse, Pulsar, VXE, Kysona, Redragon M916 Pro, Hitscan, and ZOWIE.
+- Keyboards: Corsair, such as the K100 Air and the K65 Plus.
+- Controllers: 8BitDo Ultimate, Pro 2, Pro 3, and SN30 Pro, and both Steam Controllers.
+
+Estimates are more precise. Tray Battery measures the speed of every tenth of the battery instead of one average. So **Full in** takes into account that charging slows down near 100%, after the app has seen the device charge that far once.
+
+The settings are now in `settings.json` and the estimates in `history.json`, both in `%LOCALAPPDATA%\tray-battery`. You can delete `devices.txt` and `history.txt` there.
+
 ## 1.2.1
 
 - With one or two devices on the tray icon, the batteries have a gray outline. It was white and drew attention away from the color of the charge.
