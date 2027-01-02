@@ -12,30 +12,28 @@ pub(super) const DEVICE: Device = Device {
     key: "dualsense",
     name: "Sony DualSense",
     kind: Kind::Controller,
+    hardware: &[
+        HardwareId::usb(VENDOR, PRODUCT),
+        HardwareId::bluetooth(VENDOR, PRODUCT),
+    ],
     source: Source::Hid(&Controller {
         can_request_enhanced: true,
-        ..controller(&[
-            HardwareId::usb(VENDOR, PRODUCT),
-            HardwareId::bluetooth(VENDOR, PRODUCT),
-        ])
+        ..REPORTS
     }),
 };
 
-/// A controller with these reports. The Edge has them too.
-pub(super) const fn controller(hardware: &'static [HardwareId]) -> Controller {
-    Controller {
-        hardware,
-        address_report: 0x09,
-        enhanced_body: |report| match report {
-            // The second byte is a sequence number.
-            [0x31, _, body @ ..] => Some(body),
-            _ => None,
-        },
-        battery_offset: 52,
-        parse_battery,
-        can_request_enhanced: false,
-    }
-}
+/// The reports of this controller. The Edge has them too.
+pub(super) const REPORTS: Controller = Controller {
+    address_report: 0x09,
+    enhanced_body: |report| match report {
+        // The second byte is a sequence number.
+        [0x31, _, body @ ..] => Some(body),
+        _ => None,
+    },
+    battery_offset: 52,
+    parse_battery,
+    can_request_enhanced: false,
+};
 
 /// The high half is the power state, and the low half is the charge in tenths.
 fn parse_battery(byte: u8) -> Option<Battery> {
@@ -64,7 +62,7 @@ mod tests {
 
     const STANDARD: Controller = Controller {
         can_request_enhanced: true,
-        ..controller(&[])
+        ..REPORTS
     };
 
     #[test]
@@ -115,9 +113,13 @@ mod tests {
     fn enhanced_reports_need_permission() {
         let read = |controller: &Controller, device: &Fake, allowed: bool| {
             let allowed = AtomicBool::new(allowed);
-            controller.read(Connection::Bluetooth, &mut &*device, &allowed)
+            controller.read(
+                HardwareId::bluetooth(VENDOR, PRODUCT),
+                &mut &*device,
+                &allowed,
+            )
         };
-        for (controller, allowed) in [(STANDARD, false), (controller(&[]), true)] {
+        for (controller, allowed) in [(STANDARD, false), (REPORTS, true)] {
             let device = in_basic_mode();
             assert_eq!(read(&controller, &device, allowed), Status::BasicReports);
             assert_eq!(device.state.borrow().feature_requests, 0);
@@ -131,7 +133,11 @@ mod tests {
     #[test]
     fn a_controller_that_stays_in_basic_mode_says_so() {
         let device = Fake::new(ANY, GAMEPAD).sending([basic()]);
-        let status = STANDARD.read(Connection::Bluetooth, &mut &device, &AtomicBool::new(true));
+        let status = STANDARD.read(
+            HardwareId::bluetooth(VENDOR, PRODUCT),
+            &mut &device,
+            &AtomicBool::new(true),
+        );
         assert_eq!(status, Status::BasicReports);
     }
 }

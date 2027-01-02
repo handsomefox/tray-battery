@@ -16,9 +16,7 @@ use windows_sys::Win32::Devices::HumanInterfaceDevice::{
     GUID_DEVINTERFACE_HID, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FreePreparsedData, HidD_GetFeature,
     HidD_GetPreparsedData, HidD_SetFeature, HidP_GetCaps,
 };
-use windows_sys::Win32::Devices::Properties::{
-    DEVPKEY_Device_ContainerId, DEVPKEY_Device_InstanceId, DEVPROP_TYPE_GUID, DEVPROP_TYPE_STRING,
-};
+use windows_sys::Win32::Devices::Properties::{DEVPKEY_Device_InstanceId, DEVPROP_TYPE_STRING};
 use windows_sys::Win32::Foundation::{
     DEVPROPKEY, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, GetLastError, INVALID_HANDLE_VALUE,
 };
@@ -136,9 +134,7 @@ impl Interface for HidInterface {
     }
 
     fn container(&self) -> Option<ContainerId> {
-        self.devnode()?
-            .property(&DEVPKEY_Device_ContainerId, DEVPROP_TYPE_GUID)
-            .filter(|id| *id != [0; 16])
+        self.devnode()?.container()
     }
 
     fn is_connected(&self) -> bool {

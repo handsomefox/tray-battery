@@ -1,5 +1,7 @@
-//! `HyperX` Cloud III Wireless, through its USB receiver.
+//! `HyperX` Cloud III Wireless, through its USB receiver. Two other headsets
+//! answer the same queries.
 
+use std::ops::RangeInclusive;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
@@ -7,24 +9,24 @@ use super::VENDOR;
 use crate::battery::{Battery, Charge, Percentage, Power};
 use crate::drivers::{Device, Driver, Kind, Source};
 use crate::hid::{Access, Capabilities, Handle, HardwareId, wait_for};
-use crate::reading::{Connection, Status};
+use crate::reading::Status;
 
 pub(super) const DEVICE: Device = Device {
     key: "cloud-iii-wireless",
     name: "HyperX Cloud III Wireless",
     kind: Kind::Headset,
-    source: Source::Hid(&CloudIii),
+    hardware: &[
+        HardwareId::receiver(VENDOR, 0x05b7).on_interface(3),
+        // The interface number of these is not known, so the size of the
+        // reports finds the right one.
+        HardwareId::receiver(VENDOR, 0x0c9d),
+        HardwareId::receiver(VENDOR, 0x0fcc),
+    ],
+    source: Source::Hid(&Cloud {
+        report_sizes: 62..=62,
+    }),
 };
 
-const HARDWARE: &[HardwareId] = &[
-    HardwareId::receiver(VENDOR, 0x05b7).on_interface(3),
-    // The interface number of these is not known, so the size of the reports
-    // finds the right one.
-    HardwareId::receiver(VENDOR, 0x0c9d),
-    HardwareId::receiver(VENDOR, 0x0fcc),
-];
-
-const REPORT_SIZE: usize = 62;
 const REPORT_ID: u8 = 0x66;
 const REPLY_TIMEOUT: Duration = Duration::from_millis(600);
 
@@ -44,7 +46,7 @@ enum Query {
 
 impl Query {
     fn ask(self, handle: &mut dyn Handle) -> Option<u8> {
-        let mut request = [0; REPORT_SIZE];
+        let mut request = vec![0; handle.capabilities().output_size];
         request[0] = REPORT_ID;
         request[1] = self as u8;
         handle.write(&request).ok()?;
@@ -65,22 +67,21 @@ impl Query {
     }
 }
 
-struct CloudIii;
+/// A headset with this protocol, by the size of its reports.
+pub(super) struct Cloud {
+    pub(super) report_sizes: RangeInclusive<usize>,
+}
 
-impl Driver for CloudIii {
-    fn hardware(&self) -> &'static [HardwareId] {
-        HARDWARE
-    }
-
+impl Driver for Cloud {
     fn access(&self) -> Access {
         Access::ReadWrite
     }
 
     fn supports(&self, collection: Capabilities) -> bool {
-        collection.output_size == REPORT_SIZE && collection.input_size > 0
+        self.report_sizes.contains(&collection.output_size) && collection.input_size > 0
     }
 
-    fn read(&self, _: Connection, handle: &mut dyn Handle, _: &AtomicBool) -> Status {
+    fn read(&self, _: HardwareId, handle: &mut dyn Handle, _: &AtomicBool) -> Status {
         query(handle).unwrap_or(Status::Unavailable)
     }
 }
@@ -106,6 +107,7 @@ mod tests {
     use super::*;
     use crate::hid::fake::{ANY, Fake};
 
+    const REPORT_SIZE: usize = 62;
     const COLLECTION: Capabilities = Capabilities {
         usage: crate::hid::Usage { page: 0, id: 0 },
         input_size: REPORT_SIZE,

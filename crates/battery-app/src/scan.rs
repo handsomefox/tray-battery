@@ -2,7 +2,7 @@
 
 use std::sync::atomic::AtomicBool;
 
-use crate::drivers::Driver;
+use crate::drivers::{Device, Driver};
 use crate::hid::{Address, ContainerId, Interface};
 use crate::reading::{Connection, Status, Unit};
 
@@ -16,16 +16,17 @@ enum Identity {
     Address(Address),
 }
 
-/// Reads every connected unit that `driver` recognizes. See [`Driver::read`]
-/// for `enhanced_reports`.
+/// Reads every connected unit of `device`, which `driver` can read. See
+/// [`Driver::read`] for `enhanced_reports`.
 pub(crate) fn scan(
+    device: &Device,
     driver: &dyn Driver,
     interfaces: &[impl Interface],
     enhanced_reports: &AtomicBool,
 ) -> Vec<Unit> {
     let mut found = Found::default();
     let mut unsupported = None;
-    for hardware in driver.hardware() {
+    for hardware in device.hardware {
         let connection = hardware.connection;
         for interface in interfaces
             .iter()
@@ -44,14 +45,14 @@ pub(crate) fn scan(
             }
             // Asking a controller for its address over Bluetooth can change how
             // it sends input. Windows already knows the address there.
-            let address = if connection == Connection::Bluetooth {
-                interface.bluetooth_address()
-            } else {
-                driver.usb_address(&mut *handle)
+            let address = match connection {
+                Connection::Bluetooth => interface.bluetooth_address(),
+                Connection::Usb => driver.usb_address(&mut *handle),
+                Connection::Wireless | Connection::Wired | Connection::Unknown => None,
             };
             let identity = address.map(Identity::Address).or(container);
             found.add(identity, connection, || {
-                let status = driver.read(connection, &mut *handle, enhanced_reports);
+                let status = driver.read(*hardware, &mut *handle, enhanced_reports);
                 still_there(interface, status)
             });
         }
@@ -82,12 +83,29 @@ fn remove_idle_receivers(units: &mut Vec<Unit>) {
         .filter(|unit| unit.connection == Connection::Usb)
         .count();
     units.retain(|unit| {
-        let idle = cables > 0
-            && unit.connection == Connection::Wireless
-            && matches!(unit.status, Status::Off | Status::Unavailable);
+        let idle = cables > 0 && unit.connection == Connection::Wireless && is_silent(unit);
         cables -= usize::from(idle);
         !idle
     });
+}
+
+fn is_silent(unit: &Unit) -> bool {
+    matches!(unit.status, Status::Off | Status::Unavailable)
+}
+
+/// Adds a unit that was found on a shared receiver. The same device can also
+/// have a receiver of its own, and it answers through only one way at a time.
+pub(crate) fn add_shared(units: &mut Vec<Unit>, shared: Unit) {
+    if is_silent(&shared) && !units.is_empty() {
+        return;
+    }
+    let silent = units
+        .iter_mut()
+        .find(|unit| unit.connection == Connection::Wireless && is_silent(unit));
+    match silent {
+        Some(silent) => *silent = shared,
+        None => units.push(shared),
+    }
 }
 
 #[derive(Default)]
@@ -134,6 +152,7 @@ impl Found {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::battery::{Battery, Charge, Percentage};
     use crate::drivers::{Source, by_key};
     use crate::hid::fake::Fake;
     use crate::hid::{Capabilities, Usage};
@@ -160,10 +179,15 @@ mod tests {
     const VIPER: &str = "viper-v3-pro";
 
     fn run(key: &str, interfaces: &[Fake]) -> Vec<String> {
-        let Some(Source::Hid(driver)) = by_key(key).map(|device| device.source) else {
+        let device = by_key(key).unwrap();
+        let Source::Hid(driver) = device.source else {
             panic!("{key} has no HID driver");
         };
-        scan(driver, interfaces, &AtomicBool::new(false))
+        texts(&scan(device, driver, interfaces, &AtomicBool::new(false)))
+    }
+
+    fn texts(units: &[Unit]) -> Vec<String> {
+        units
             .iter()
             .map(|unit| match unit.status {
                 Status::Battery(battery) => format!("{} {battery}", unit.connection),
@@ -276,6 +300,32 @@ mod tests {
             run(VIPER, &[other, cable()]),
             ["USB 100% · Not charging", "Wireless 50% · Not charging"]
         );
+    }
+
+    #[test]
+    fn a_shared_receiver_adds_only_what_is_missing() {
+        let unit = |connection, charge: Option<u8>| Unit {
+            player: None,
+            connection,
+            status: charge.map_or(Status::Off, |percent| {
+                Status::Battery(Battery {
+                    charge: Charge::Exact(Percentage::new(percent).unwrap()),
+                    power: None,
+                })
+            }),
+        };
+        let add = |known: &[Unit], shared| {
+            let mut units = known.to_vec();
+            add_shared(&mut units, shared);
+            texts(&units)
+        };
+        let silent = unit(Connection::Wireless, None);
+        let live = unit(Connection::Wireless, Some(50));
+        let cable = unit(Connection::Usb, Some(70));
+        assert_eq!(add(&[], silent), ["Wireless Off"]);
+        assert_eq!(add(&[silent], live), ["Wireless 50%"]);
+        assert_eq!(add(&[cable], silent), ["USB 70%"]);
+        assert_eq!(add(&[cable], live), ["USB 70%", "Wireless 50%"]);
     }
 
     #[test]

@@ -8,14 +8,17 @@ Use the technical-writing and unslop skills for documentation, commit messages, 
 
 Keep this a small native Windows tray app in one crate. Before you add a layer, a type, or a crate, check that it removes more code than it adds. Reuse the shared `app-*` crates, and keep update checks user-initiated. Pin dependencies exactly, and keep the workspace lints, `build.rs`, and the license aligned with the other Rust apps.
 
-- The list of models is meant to grow. Name a driver file after its exact model, in a folder for its vendor, and keep code that several models share in a file named after the protocol or the device type. [Add a model](docs/development.md#add-a-model) has the steps. Nothing outside `drivers/` may name a model, except the DualSense notice in `app.rs` and the simulated readings in `app/demo.rs`.
-- Never change a model's `key`. It is the model's name in the settings file of every user.
+- The list of models is meant to grow. Each vendor has a folder. A protocol that many models speak has one file, and its models are lines in a table, such as `razer/mice.rs`. A model with its own protocol has a file with its exact name. [Add a model](docs/development.md#add-a-model) has the steps. Nothing outside `drivers/` may name a model, except the DualSense notice in `app.rs` and the simulated readings in `app/demo.rs`.
+- Never change a model's `key`. It is the model's name in the settings file of every user. Devices that say their own name, over Bluetooth or on a Logitech receiver, get their key from `drivers/named.rs`, and the format of that key must not change either.
+- Group devices by kind (headset, mouse, keyboard, controller) where the user sees them, and by vendor and protocol in the code.
+- [Supported devices](docs/devices.md) says which models were tested. Write **No** there until someone has used the real device with Tray Battery.
+- A receiver that several devices share, from Razer, ASUS, or Logitech, has a scan of its own. It must skip a device that Windows also lists by itself. Logitech serial numbers only match a mouse on its cable to its receiver. Never store or log them.
 - Use Rust types to tell apart measured percentages, estimates, coarse levels, connections, and power states. Name report fields, masks, and timeouts. Explain device quirks where they affect the code.
 - Only `platform/` and `app/` call Windows. Keep everything else free of it, so that its tests run on Linux.
 - Keep HID and XInput work off the thread that owns the window. Never keep `App`'s state borrowed while a menu or a dialog is open, because both run a message loop that can call back into `App`.
-- Limit HID requests to matching interfaces. Read the PlayStation address report over USB to match a controller across transports. Never store or log controller addresses. HyperX support is limited to battery monitoring.
+- Limit HID requests to matching interfaces. Read the PlayStation address report over USB to match a controller across transports. Never store or log controller addresses. Drivers only read, apart from the opt-in enhanced reports. Never add a request that changes a setting of a device.
 - Keep Bluetooth scans passive by default. Request enhanced reports only from a standard DualSense that is not **Off**, and only after the user opts in on the settings page.
-- Remember a device when a scan first finds it. Headsets and mice start on the icon, and controllers start only in the panel and the tooltip. Off stops polling. The tooltip skips undetected devices, and the panel keeps them with their last reading in gray.
+- Remember a device when a scan first finds it. Headsets, mice, and keyboards start on the icon. Controllers and other Bluetooth devices start only in the panel and the tooltip. Off stops polling. The tooltip skips undetected devices, and the panel keeps them with their last reading in gray.
 - List each connected unit separately. Append ` (#1)`, ` (#2)` and so on only when a model has several. Use Windows player slots for Xbox when available, and scan order otherwise.
 - Estimates come from two rates per model in `history.txt`, one for draining and one for filling. Measure only steps that the app watched from start to end, so that hours switched off never count. The same file keeps the last reading. Do not store when a device was used. Skip XInput levels and models with several connected units.
 - Show one low battery alert per discharge. `devices.txt` remembers it in a `low:` line, so a restart does not repeat it. The alert for a full battery is off by default, and it needs a model that the app saw charging below 95%. The low battery level sets the alert and the red color together.
@@ -34,7 +37,9 @@ Keep local probes and third-party source checkouts in the ignored `ref/` directo
 
 - DualSense and DualSense Edge share a decoder. DualShock 4 uses different power flags. Basic Bluetooth reports omit battery data. A physical DualSense returned report ID `0x01` in a 78-byte Windows buffer. Never decode this as a USB battery report.
 - Xbox One and Series controllers expose four levels through XInput. Never convert those levels into percentages. Read connected Bluetooth controllers independently when XInput reports no slots. With one active slot and one connected controller, prefer its Bluetooth percentage. With multiple slots, keep the XInput levels. Paired devices can retain stale percentages when disconnected.
-- Version 0.7.0 was checked on the owner's devices: the INZONE and the Viper through their receivers, an Xbox controller over Bluetooth, and a DualSense over USB, in basic Bluetooth mode, and in enhanced mode. The DualSense Edge, the DualShock 4, and the Cloud III have been tested only with simulated reports.
+- Version 0.7.0 was checked on the owner's devices: the INZONE and the Viper through their receivers, an Xbox controller over Bluetooth, and a DualSense over USB, in basic Bluetooth mode, and in enhanced mode. Version 1.2.0 was checked with the INZONE, and with the Viper on its receiver and on its cable. Everything else has been tested only with simulated reports.
+- `ref/Wireless-Device-Battery-Monitor` is GPL-3.0, and Tray Battery is MIT. Take facts from it, such as IDs and byte positions, and never code. The same goes for Solaar and OpenRazer.
+- Windows starts a Bluetooth battery level at zero and keeps the last one after a disconnect. Skip zero, and skip devices that are not connected.
 
 ## DualSense compatibility
 

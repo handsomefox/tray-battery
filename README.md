@@ -3,7 +3,9 @@
 [![CI](https://github.com/handsomefox/tray-battery/actions/workflows/ci.yml/badge.svg)](https://github.com/handsomefox/tray-battery/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Tray Battery shows the battery levels of supported headsets, mice, and controllers in one Windows tray icon. Click the icon to see every device and how long its battery lasts.
+Tray Battery shows the battery levels of your wireless headsets, mice, keyboards, and controllers in one Windows tray icon. Click the icon to see every device and how long its battery lasts.
+
+It reads devices from Razer, Logitech, ASUS ROG, HyperX, and Sony, keyboards from Lemokey and other makers, and Xbox and PlayStation controllers. It also shows any Bluetooth device whose battery level appears in Windows Settings. [Supported devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md) lists the models, and which of them were tested.
 
 ![The panel of Tray Battery in light and dark mode. It lists a mouse, two headsets, and two controllers, each with a battery level, a bar, and the time left.](https://raw.githubusercontent.com/handsomefox/tray-battery/main/docs/readings.png)
 
@@ -63,7 +65,7 @@ To make the estimates, Tray Battery measures how fast each model drains and char
 
 ## Choose what appears on the icon
 
-Headsets and mice start on the icon. Controllers start only in the panel. To change that, click the device in the panel and choose one of these settings:
+Headsets, mice, and keyboards start on the icon. Controllers and other devices, such as phones, start only in the panel. To change that, click the device in the panel and choose one of these settings:
 
 - **Show on the tray icon** adds the device to the icon.
 - **Show only in the panel** keeps the reading in the panel, and in the text that appears when you hover over the icon.
@@ -80,12 +82,14 @@ Tray Battery saves your choices in `%LOCALAPPDATA%\tray-battery\devices.txt`.
 First, check the [status message](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md#status-messages) under the name of the device in the panel.
 
 - For a headset, check the receiver light. Set the INZONE receiver to PC mode.
-- For a sleeping mouse, move the mouse to wake it.
+- For a sleeping mouse, move the mouse to wake it. For a keyboard, press a key.
+- For a keyboard that isn't from ASUS, Logitech, or Razer, switch it to the 2.4 GHz mode. Its receiver reports the battery only in that mode.
+- For a Bluetooth device, check that **Bluetooth & devices** in Windows Settings shows its battery level.
 - For a PlayStation controller with no Bluetooth reading, try a USB data cable.
 - If a standard DualSense shows **Basic mode, no battery data**, you can also click the gear and switch on **Enhanced DualSense reports**. Read the warning before you accept it. Some games may stop recognizing the controller. If that happens, turn the setting off and reconnect the controller.
 - For an Xbox controller, check that Windows recognizes it as a game controller.
 
-If a headset or mouse that is switched on still shows **Off or asleep** or **Not responding**, close its vendor software and try again.
+If a headset, a mouse, or a keyboard that is switched on still shows **Off or asleep** or **Not responding**, close its vendor software and try again.
 
 ## Start Tray Battery when you sign in
 

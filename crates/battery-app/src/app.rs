@@ -204,11 +204,20 @@ impl State {
     /// Takes the results of a scan and remembers the devices that it found.
     fn update(&mut self, readings: Readings) {
         self.readings = readings;
-        // A map has no order. The catalog does.
-        for device in drivers::catalog() {
-            if self.reading(device).found_battery_device() {
-                self.settings.remember(device);
-            }
+        // A map has no order. The catalog does, and the other devices have
+        // names.
+        let mut found: Vec<_> = self
+            .readings
+            .iter()
+            .filter(|(_, reading)| reading.found_battery_device())
+            .map(|(device, _)| *device)
+            .collect();
+        found.sort_by_cached_key(|device| {
+            let place = drivers::catalog().position(|known| known == *device);
+            (place.is_none(), place, device.key)
+        });
+        for device in found {
+            self.settings.remember(device);
         }
     }
 

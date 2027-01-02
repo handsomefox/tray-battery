@@ -243,12 +243,12 @@ impl Painter<'_> {
                 let area = self.inside(area, SIDE);
                 self.text(area, Face::Name, Align::Center, self.palette.detail, text);
             }
-            Line::Model(device) => {
-                let color = self.palette.detail;
+            Line::Supported(kind, name, detail) => {
+                let color = self.palette.text;
                 let column = self.icon_column(area);
-                self.symbol(column, Face::Symbol, color, device.kind.picture());
+                self.symbol(column, Face::Symbol, color, kind.picture());
                 let text = self.inside(area, TEXT_LEFT);
-                self.text(text, Face::Name, Align::Left, color, device.name);
+                self.name_and_detail(text, name, color, detail, true);
             }
             Line::Choice {
                 start,

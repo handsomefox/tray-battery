@@ -1,10 +1,11 @@
-//! Razer mice.
+//! Razer mice and keyboards.
 
-use super::Device;
-
-mod mouse;
-mod viper_v3_pro;
+mod keyboards;
+mod mice;
+mod protocol;
+pub(super) mod shared_receiver;
 
 const VENDOR: u16 = 0x1532;
 
-pub(super) const DEVICES: &[Device] = &[viper_v3_pro::DEVICE];
+pub(super) use keyboards::KEYBOARDS;
+pub(super) use mice::MICE;

@@ -7,16 +7,15 @@ use super::VENDOR;
 use crate::battery::{Battery, Charge, Percentage, Power};
 use crate::drivers::{Device, Driver, Kind, Source};
 use crate::hid::{Access, Capabilities, Handle, HardwareId, wait_for};
-use crate::reading::{Connection, Status};
+use crate::reading::Status;
 
 pub(super) const DEVICE: Device = Device {
     key: "inzone-h9-ii",
     name: "Sony INZONE H9 II",
     kind: Kind::Headset,
+    hardware: &[HardwareId::receiver(VENDOR, 0x0fa8)],
     source: Source::Hid(&Inzone),
 };
-
-const HARDWARE: &[HardwareId] = &[HardwareId::receiver(VENDOR, 0x0fa8)];
 
 const REPORT_SIZE: usize = 64;
 /// The headset answers over its radio link, which takes up to a second.
@@ -54,13 +53,10 @@ mod reply {
 /// The receiver sends this in place of the percentage while the headset is off.
 const NO_HEADSET: u8 = 0xff;
 
-struct Inzone;
+/// The protocol, which the H5 has too.
+pub(super) struct Inzone;
 
 impl Driver for Inzone {
-    fn hardware(&self) -> &'static [HardwareId] {
-        HARDWARE
-    }
-
     fn access(&self) -> Access {
         Access::ReadWrite
     }
@@ -69,7 +65,7 @@ impl Driver for Inzone {
         collection.input_size == REPORT_SIZE && collection.output_size == REPORT_SIZE
     }
 
-    fn read(&self, _: Connection, handle: &mut dyn Handle, _: &AtomicBool) -> Status {
+    fn read(&self, _: HardwareId, handle: &mut dyn Handle, _: &AtomicBool) -> Status {
         query(handle).unwrap_or(Status::Unavailable)
     }
 }

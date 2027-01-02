@@ -29,7 +29,6 @@ const BLUETOOTH_INPUT_HEADER: u8 = 0xa1;
 
 /// One controller model, by where its reports differ from the others.
 pub(super) struct Controller {
-    pub(super) hardware: &'static [HardwareId],
     /// The feature report that holds the controller's Bluetooth address.
     /// Reading it over Bluetooth also switches a controller to enhanced
     /// reports, until it disconnects.
@@ -49,9 +48,11 @@ impl Controller {
     /// Extracts the battery from a report that has one.
     fn parse(&self, connection: Connection, report: &[u8]) -> Option<Battery> {
         let body = match connection {
-            Connection::Usb => usb_body(report)?,
+            // The adapter of a `DualShock` 4 passes on the reports that the
+            // controller sends over a cable.
+            Connection::Usb | Connection::Wireless => usb_body(report)?,
             Connection::Bluetooth => (self.enhanced_body)(checked(report)?)?,
-            Connection::Wireless | Connection::Wired | Connection::Unknown => return None,
+            Connection::Wired | Connection::Unknown => return None,
         };
         (self.parse_battery)(*body.get(self.battery_offset)?)
     }
@@ -59,6 +60,9 @@ impl Controller {
     fn parse_status(&self, connection: Connection, report: &[u8]) -> Option<Status> {
         if connection == Connection::Bluetooth && report.first() == Some(&BASIC_REPORT_ID) {
             return Some(Status::BasicReports);
+        }
+        if connection == Connection::Wireless && is_adapter_empty(report) {
+            return Some(Status::Off);
         }
         self.parse(connection, report).map(Status::Battery)
     }
@@ -79,10 +83,6 @@ impl Controller {
 }
 
 impl Driver for Controller {
-    fn hardware(&self) -> &'static [HardwareId] {
-        self.hardware
-    }
-
     fn access(&self) -> Access {
         Access::Read
     }
@@ -97,10 +97,11 @@ impl Driver for Controller {
 
     fn read(
         &self,
-        connection: Connection,
+        hardware: HardwareId,
         handle: &mut dyn Handle,
         enhanced_reports: &AtomicBool,
     ) -> Status {
+        let connection = hardware.connection;
         let status = wait_for(handle, REPORT_TIMEOUT, |report| {
             self.parse_status(connection, report)
         })
@@ -124,6 +125,13 @@ fn usb_body(report: &[u8]) -> Option<&[u8]> {
         [USB_REPORT_ID, body @ ..] if report.len() == USB_REPORT_SIZE => Some(body),
         _ => None,
     }
+}
+
+/// Whether the wireless adapter says that no controller is connected to it.
+fn is_adapter_empty(report: &[u8]) -> bool {
+    const STATE: usize = 30;
+    const NO_CONTROLLER: u8 = 0x04;
+    usb_body(report).is_some_and(|body| body[STATE] & NO_CONTROLLER != 0)
 }
 
 /// Returns the report if its checksum is right. Windows can pad a report to the
@@ -203,7 +211,7 @@ pub(super) mod tests {
 
     #[test]
     fn the_address_is_stored_backwards() {
-        let controller = super::super::dualsense::controller(&[]);
+        let controller = super::super::dualsense::REPORTS;
         let device = Fake::new(ANY, GAMEPAD).responding(|report, _| {
             assert_eq!(report[0], 0x09);
             report[1..7].copy_from_slice(&[6, 5, 4, 3, 2, 1]);

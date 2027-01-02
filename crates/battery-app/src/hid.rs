@@ -16,6 +16,8 @@ pub(crate) struct PathIds {
     product: u16,
     /// Set for a USB device that has several interfaces.
     usb_interface: Option<u8>,
+    /// Set for an interface that has several collections. Counts from 1.
+    collection: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,12 +38,14 @@ impl PathIds {
             // 0002 says that the USB Implementers Forum assigned the vendor ID.
             None => (Bus::Bluetooth, after("vid&0002")?, after("_pid&")?),
         };
+        let number =
+            |key| after(key).and_then(|number| u8::from_str_radix(number.get(..2)?, 16).ok());
         Some(Self {
             bus,
             vendor: u16::from_str_radix(vendor.get(..4)?, 16).ok()?,
             product: u16::from_str_radix(product.get(..4)?, 16).ok()?,
-            usb_interface: after("&mi_")
-                .and_then(|number| u8::from_str_radix(number.get(..2)?, 16).ok()),
+            usb_interface: number("&mi_"),
+            collection: number("&col"),
         })
     }
 }
@@ -49,6 +53,11 @@ impl PathIds {
 impl PathIds {
     pub(crate) fn is_bluetooth(self) -> bool {
         self.bus == Bus::Bluetooth
+    }
+
+    /// The product ID of a USB device from `vendor`.
+    pub(crate) fn usb_product(self, vendor: u16) -> Option<u16> {
+        (self.bus == Bus::Usb && self.vendor == vendor).then_some(self.product)
     }
 }
 
@@ -83,6 +92,7 @@ impl HardwareId {
                 vendor,
                 product,
                 usb_interface: None,
+                collection: None,
             },
         }
     }
@@ -92,18 +102,30 @@ impl HardwareId {
         self.ids.usb_interface = Some(number);
         self
     }
+
+    /// Matches only one collection of an interface that has several.
+    pub(crate) const fn in_collection(mut self, number: u8) -> Self {
+        self.ids.collection = Some(number);
+        self
+    }
+
+    pub(crate) fn collection(self) -> Option<u8> {
+        self.ids.collection
+    }
+
+    pub(crate) fn product(self) -> u16 {
+        self.ids.product
+    }
+
     pub(crate) fn matches(self, found: PathIds) -> bool {
         let Self { ids, .. } = self;
         (ids.bus, ids.vendor, ids.product) == (found.bus, found.vendor, found.product)
             && ids
                 .usb_interface
                 .is_none_or(|number| found.usb_interface == Some(number))
-    }
-
-    /// The vendor and product IDs, to compare with the documentation.
-    #[cfg(test)]
-    pub(crate) fn numbers(self) -> (u16, u16) {
-        (self.ids.vendor, self.ids.product)
+            && ids
+                .collection
+                .is_none_or(|number| found.collection == Some(number))
     }
 }
 
@@ -117,6 +139,11 @@ pub(crate) struct Usage {
 impl Usage {
     pub(crate) const MOUSE: Self = Self { page: 1, id: 2 };
     pub(crate) const GAMEPAD: Self = Self { page: 1, id: 5 };
+
+    /// Whether the vendor decides what the collection is for.
+    pub(crate) fn is_vendor_defined(self) -> bool {
+        self.page >= 0xff00
+    }
 }
 
 /// The usage and the report sizes of a collection. A size is zero when the
@@ -177,6 +204,7 @@ pub(crate) trait Interface {
 
     /// The address that Windows stores for a paired Bluetooth device.
     fn bluetooth_address(&self) -> Option<Address>;
+
     /// Returns the Windows error, such as access denied while another program
     /// holds the collection.
     fn open(&self, access: Access) -> io::Result<Box<dyn Handle + '_>>;
@@ -381,6 +409,10 @@ mod tests {
         let on_interface = |number| HardwareId::receiver(0x054c, 0x0ce6).on_interface(number);
         assert!(on_interface(3).matches(usb));
         assert!(!on_interface(0).matches(usb));
+        let second = parse(r"\\?\hid#vid_0b05&pid_1a85&mi_02&col02#8&1&0001#{4d1e55b2}");
+        let in_collection = |number| HardwareId::receiver(0x0b05, 0x1a85).in_collection(number);
+        assert!(in_collection(2).matches(second));
+        assert!(!in_collection(3).matches(second));
     }
 
     #[test]

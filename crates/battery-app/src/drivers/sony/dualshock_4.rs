@@ -1,4 +1,4 @@
-//! Sony `DualShock` 4, over USB or Bluetooth.
+//! Sony `DualShock` 4, over USB, Bluetooth, or Sony's USB wireless adapter.
 
 use super::VENDOR;
 use super::controller::{CHARGED, Controller, tenths};
@@ -10,17 +10,18 @@ pub(super) const DEVICE: Device = Device {
     key: "dualshock-4",
     name: "Sony DualShock 4",
     kind: Kind::Controller,
-    source: Source::Hid(&DUALSHOCK),
-};
-
-const DUALSHOCK: Controller = Controller {
     // CUH-ZCT1, and then the later CUH-ZCT2.
     hardware: &[
         HardwareId::usb(VENDOR, 0x05c4),
         HardwareId::usb(VENDOR, 0x09cc),
         HardwareId::bluetooth(VENDOR, 0x05c4),
         HardwareId::bluetooth(VENDOR, 0x09cc),
+        HardwareId::receiver(VENDOR, 0x0ba0),
     ],
+    source: Source::Hid(&DUALSHOCK),
+};
+
+const DUALSHOCK: Controller = Controller {
     address_report: 0x12,
     enhanced_body: |report| match report {
         // The top bit of the second byte says that the report holds input.
@@ -51,9 +52,13 @@ fn parse_battery(byte: u8) -> Option<Battery> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::controller::tests::{enhanced, text, usb};
+    use std::sync::atomic::AtomicBool;
+
+    use super::super::controller::tests::{GAMEPAD, enhanced, text, usb};
     use super::*;
-    use crate::reading::Connection;
+    use crate::drivers::Driver;
+    use crate::hid::fake::{ANY, Fake};
+    use crate::reading::{Connection, Status};
 
     #[test]
     fn usb_reports_hold_the_battery_at_byte_30() {
@@ -67,6 +72,20 @@ mod tests {
             let actual = text(&DUALSHOCK, Connection::Usb, &usb(30, byte));
             assert_eq!(actual.as_deref(), expected, "{byte:#04x}");
         }
+    }
+
+    #[test]
+    fn the_adapter_says_when_it_has_no_controller() {
+        let read = |report: Vec<u8>| {
+            let adapter = Fake::new(ANY, GAMEPAD).sending([report]);
+            let hardware = HardwareId::receiver(VENDOR, 0x0ba0);
+            DUALSHOCK.read(hardware, &mut &adapter, &AtomicBool::new(false))
+        };
+        let charge = read(usb(30, 0x04))
+            .battery()
+            .map(|battery| battery.to_string());
+        assert_eq!(charge.as_deref(), Some("~45% · On battery"));
+        assert_eq!(read(usb(31, 0x04)), Status::Off);
     }
 
     #[test]

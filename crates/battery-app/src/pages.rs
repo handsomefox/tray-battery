@@ -2,7 +2,7 @@
 
 use crate::battery::Percentage;
 use crate::drawing::meter::MAX_ROWS;
-use crate::drivers::{Device, Kind, catalog};
+use crate::drivers::{Device, Kind, SUPPORTED};
 use crate::labels::Row;
 use crate::settings::{Settings, Visibility};
 
@@ -57,6 +57,7 @@ pub(crate) enum Update {
 }
 
 const PROJECT: &str = "https://github.com/handsomefox/tray-battery";
+const DEVICES: &str = "https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md";
 const ISSUES: &str = "https://github.com/handsomefox/tray-battery/issues";
 const LATEST_RELEASE: &str = "https://github.com/handsomefox/tray-battery/releases/latest";
 const THIS_RELEASE: &str = concat!(
@@ -84,8 +85,8 @@ pub(crate) enum Line {
     Heading(&'static str),
     /// Takes the place of the readings when there are none.
     Message(&'static str),
-    /// A supported model that no scan has found.
-    Model(&'static Device),
+    /// A kind of device that the app supports, and what belongs to it.
+    Supported(Kind, &'static str, &'static str),
     Choice {
         start: Start,
         name: String,
@@ -132,7 +133,9 @@ impl Kind {
         match self {
             Self::Headset => '\u{e7f6}',
             Self::Mouse => '\u{e962}',
+            Self::Keyboard => '\u{e765}',
             Self::Controller => '\u{e7fc}',
+            Self::Other => picture::BLUETOOTH,
         }
     }
 }
@@ -148,7 +151,7 @@ impl Page {
             .collect();
         if entries.is_empty() {
             entries.push(Entry {
-                line: Line::Message("Connect a headset, a mouse, or a controller"),
+                line: Line::Message("Connect a wireless device"),
                 action: None,
             });
         }
@@ -311,25 +314,24 @@ impl Page {
                 ))
             })
             .collect();
-        let others: Vec<_> = catalog()
-            .filter(|device| settings.visibility(device).is_none())
-            .map(|device| Entry {
-                line: Line::Model(device),
-                action: None,
-            })
-            .collect();
+        let supported = SUPPORTED.map(|(kind, name, detail)| Entry {
+            line: Line::Supported(kind, name, detail),
+            action: None,
+        });
         let mut entries = Vec::new();
-        let supported = if known.is_empty() {
-            "Supported"
-        } else {
-            "Also supported"
-        };
-        for (text, group) in [("Your devices", known), (supported, others)] {
-            if !group.is_empty() {
-                entries.push(Entry::heading(text));
-                entries.extend(group);
-            }
+        if !known.is_empty() {
+            entries.push(Entry::heading("Your devices"));
+            entries.extend(known);
         }
+        entries.push(Entry::heading("Supported"));
+        entries.extend(supported);
+        entries.push(Entry::new(
+            Start::Picture(picture::GLOBE),
+            "Every supported device",
+            "The list on GitHub",
+            End::Nothing,
+            Some(Action::OpenLink(DEVICES)),
+        ));
         Self {
             title: Some("Devices"),
             entries,
@@ -412,7 +414,7 @@ impl Entry {
     /// That includes a line that is disabled.
     pub(crate) fn takes_focus(&self) -> bool {
         match self.line {
-            Line::Reading(_) | Line::Model(_) | Line::Choice { .. } => true,
+            Line::Reading(_) | Line::Supported(..) | Line::Choice { .. } => true,
             // The page itself reads these out.
             Line::Heading(_) | Line::Message(_) => false,
         }
@@ -495,7 +497,7 @@ impl Line {
         match self {
             Self::Reading(row) => row.spoken(),
             Self::Heading(text) | Self::Message(text) => (*text).to_owned(),
-            Self::Model(device) => device.name.to_owned(),
+            Self::Supported(_, name, detail) => format!("{name}, {detail}"),
             Self::Choice {
                 start,
                 name,
@@ -569,10 +571,10 @@ mod tests {
                 "Your devices",
                 "Razer Viper V3 Pro, On icon",
                 "Sony DualSense, Off",
-                "Also supported",
+                "Supported",
             ]
         );
-        assert_eq!(lines.len(), 2 + catalog().count());
+        assert_eq!(lines.len(), 5 + SUPPORTED.len());
     }
 
     #[test]

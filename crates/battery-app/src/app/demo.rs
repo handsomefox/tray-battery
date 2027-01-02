@@ -36,11 +36,13 @@ pub(super) fn readings(devices: &[&'static Device]) -> Readings {
         .collect()
 }
 
-/// Remembers a headset that is not connected, and a controller that is off.
+/// Remembers a headset that is not connected, a controller that is off, and a
+/// device that is not in the catalog.
 pub(super) fn settings() -> Settings {
     Settings::parse(
         "inzone-h9-ii\nviper-v3-pro\ntooltip:dualsense\ntooltip:xinput\n\
-         tooltip:cloud-iii-wireless\noff:dualshock-4",
+         tooltip:cloud-iii-wireless\noff:dualshock-4\n\
+         tooltip:lemokey-link\ntooltip:bluetooth-headset:WH-1000XM5",
     )
 }
 
@@ -64,6 +66,8 @@ fn usual_units(key: &str, charge: u8) -> Vec<Unit> {
         "viper-v3-pro" => vec![unit(Wireless, exact(18), Power::NotCharging)],
         "dualsense" => vec![unit(Bluetooth, estimate(65), Power::OnBattery)],
         "xinput" => xbox::units(slots, &[]),
+        "lemokey-link" => vec![unit(Wireless, exact(90), None)],
+        "bluetooth-headset:WH-1000XM5" => vec![unit(Bluetooth, exact(70), None)],
         // The rest are not connected.
         _ => Vec::new(),
     }
@@ -99,14 +103,14 @@ fn many_units(key: &str, charge: u8) -> Vec<Unit> {
     }
 }
 
-fn unit(connection: Connection, charge: Option<Charge>, power: Power) -> Unit {
+fn unit(connection: Connection, charge: Option<Charge>, power: impl Into<Option<Power>>) -> Unit {
     Unit {
         player: None,
         connection,
         status: charge
             .map(|charge| Battery {
                 charge,
-                power: Some(power),
+                power: power.into(),
             })
             .into(),
     }

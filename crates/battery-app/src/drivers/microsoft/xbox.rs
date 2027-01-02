@@ -6,6 +6,7 @@
 //! only where there is one way to do it.
 
 use crate::battery::{Battery, Charge, Level, Percentage};
+use crate::drivers::bluetooth::Peripheral;
 use crate::drivers::{Device, Kind, Source};
 use crate::reading::{Connection, Status, Unit};
 
@@ -13,6 +14,7 @@ pub(super) const DEVICE: Device = Device {
     key: "xinput",
     name: "Xbox Controller",
     kind: Kind::Controller,
+    hardware: &[],
     source: Source::Xbox,
 };
 
@@ -29,9 +31,14 @@ pub(crate) enum Slot {
     Unknown,
 }
 
-/// Lists the connected controllers. `bluetooth` has one entry for each Xbox
-/// controller that is connected over Bluetooth Low Energy.
-pub(crate) fn units(slots: [Slot; PLAYERS], bluetooth: &[Option<Percentage>]) -> Vec<Unit> {
+/// Lists the connected controllers. Of the devices on Bluetooth, only the Xbox
+/// controllers count.
+pub(crate) fn units(slots: [Slot; PLAYERS], bluetooth: &[Peripheral]) -> Vec<Unit> {
+    let percentages: Vec<_> = bluetooth
+        .iter()
+        .filter(|device| device.is_xbox)
+        .map(|device| device.percent)
+        .collect();
     let mut units: Vec<Unit> = (1..)
         .zip(slots)
         .filter_map(|(player, slot)| {
@@ -51,12 +58,12 @@ pub(crate) fn units(slots: [Slot; PLAYERS], bluetooth: &[Option<Percentage>]) ->
             })
         })
         .collect();
-    match (units.as_mut_slice(), bluetooth) {
+    match (units.as_mut_slice(), percentages.as_slice()) {
         // XInput can miss a connected controller. Without players, nothing
         // can be assigned to the wrong one.
-        ([], _) => bluetooth
-            .iter()
-            .map(|percent| bluetooth_unit(None, *percent))
+        ([], _) => percentages
+            .into_iter()
+            .map(|percent| bluetooth_unit(None, percent))
             .collect(),
         ([only], [Some(percent)]) => {
             *only = bluetooth_unit(only.player, Some(*percent));
@@ -104,6 +111,20 @@ mod tests {
     use super::*;
 
     const EMPTY: [Slot; PLAYERS] = [Slot::Empty; PLAYERS];
+
+    /// The result with these Xbox controllers on Bluetooth, and a headset.
+    fn units(slots: [Slot; PLAYERS], percentages: &[Option<Percentage>]) -> Vec<Unit> {
+        let headset = Peripheral {
+            percent: Some(Percentage::FULL),
+            ..Peripheral::default()
+        };
+        let controllers = percentages.iter().map(|percent| Peripheral {
+            is_xbox: true,
+            percent: *percent,
+            ..Peripheral::default()
+        });
+        super::units(slots, &controllers.chain([headset]).collect::<Vec<_>>())
+    }
 
     fn texts(units: &[Unit]) -> Vec<(Option<usize>, Connection, String)> {
         units

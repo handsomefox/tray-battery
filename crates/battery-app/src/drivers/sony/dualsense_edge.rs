@@ -10,8 +10,9 @@ pub(super) const DEVICE: Device = Device {
     key: "dualsense-edge",
     name: "Sony DualSense Edge",
     kind: Kind::Controller,
-    source: Source::Hid(&dualsense::controller(&[
+    hardware: &[
         HardwareId::usb(VENDOR, PRODUCT),
         HardwareId::bluetooth(VENDOR, PRODUCT),
-    ])),
+    ],
+    source: Source::Hid(&dualsense::REPORTS),
 };

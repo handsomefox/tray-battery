@@ -14,7 +14,6 @@ const READING: i32 = 65;
 const CHOICE: i32 = 48;
 const HEADING: i32 = 36;
 /// A model that the user does not have.
-const MODEL: i32 = 36;
 const HEADER: i32 = 52;
 const FOOTER: i32 = 48;
 /// The panel has space for this many choices, which is what the settings need.
@@ -199,8 +198,7 @@ impl Scale {
     fn height(self, line: &Line) -> i32 {
         self.pixels(match line {
             Line::Reading(_) | Line::Message(_) => READING,
-            Line::Choice { .. } => CHOICE,
-            Line::Model(_) => MODEL,
+            Line::Supported(..) | Line::Choice { .. } => CHOICE,
             Line::Heading(_) => HEADING,
         })
     }
