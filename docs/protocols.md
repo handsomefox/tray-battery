@@ -38,7 +38,7 @@ Windows keeps the battery level of a Bluetooth device as a property of one of it
 
 The vendor ID is `046D`. Logitech devices speak HID++, which [Solaar](https://github.com/pwr-Solaar/Solaar) documents. Newer devices have numbered features, and older devices and all receivers have registers.
 
-Mice and keyboards need no product ID. Tray Battery reads the names and serial numbers of the paired devices from the registers of the receiver. It then asks each device for its battery with the feature `1004`, `1000`, or `1001`, or with the registers `0D` and `07`. A receiver answers with an error for a device that is off or asleep. A mouse on its cable has the serial number that its receiver knows, so Tray Battery shows it once. It doesn't store serial numbers.
+Mice and keyboards need no product ID. Tray Battery reads the names and serial numbers of the paired devices from the registers of the receiver. It then asks each device for its battery with the feature `1004`, `1000`, or `1001`, or with the registers `0D` and `07`. A receiver answers with an error for a device that is off or asleep. A mouse on its cable has the serial number that its receiver knows, so Tray Battery shows it once. It doesn't store serial numbers. The receiver of the PRO X2 SUPERSTRIKE, `C54F`, has no such registers. It passes requests for the first slot on to its mouse.
 
 Headsets report a voltage with the feature `1F20`. The product IDs and the discharge curves come from [HeadsetControl](https://github.com/Sapd/HeadsetControl) and [Wireless Device Battery Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor).
 

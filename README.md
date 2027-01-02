@@ -5,7 +5,7 @@
 
 Tray Battery shows the battery levels of your wireless headsets, mice, keyboards, and controllers in one Windows tray icon. Click the icon to see every device and how long its battery lasts.
 
-It reads devices from Razer, Logitech, ASUS ROG, HyperX, and Sony, keyboards from Lemokey and other makers, and Xbox and PlayStation controllers. It also shows any Bluetooth device whose battery level appears in Windows Settings. [Supported devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md) lists the models, and which of them were tested.
+It reads devices from Razer, Logitech (such as the G502, the G PRO X SUPERLIGHT, and the MX Master), ASUS ROG, HyperX, and Sony, keyboards from Lemokey and other makers, and Xbox and PlayStation controllers. It also shows any Bluetooth device whose battery level appears in Windows Settings. [Supported devices](https://github.com/handsomefox/tray-battery/blob/main/docs/devices.md) lists the models, and which of them were tested.
 
 ![The panel of Tray Battery in light and dark mode. It lists a mouse, two headsets, and two controllers, each with a battery level, a bar, and the time left.](https://raw.githubusercontent.com/handsomefox/tray-battery/main/docs/readings.png)
 

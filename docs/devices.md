@@ -21,7 +21,18 @@ Headsets, mice, and keyboards start on the icon. Other devices, such as phones, 
 
 ### Logitech mice and keyboards
 
-Tray Battery asks each Logitech receiver which devices are paired with it, so there is no list of models. It reads mice and keyboards that are on a Lightspeed, Logi Bolt, Unifying, or Nano receiver, or on a USB cable. Nobody has tested this with a real device yet.
+Tray Battery reads the wireless mice and keyboards on a Lightspeed, Logi Bolt, Unifying, or Nano receiver, or on a USB cable. It asks the receiver which devices are paired with it, so a model works even if it isn't in this table. These are the best-known ones:
+
+| Kind | Models | Tested |
+| --- | --- | --- |
+| Gaming mice | G PRO Wireless, G PRO X SUPERLIGHT, G PRO X SUPERLIGHT 2, PRO X2 SUPERSTRIKE, G304, G305, G305 X, G502 LIGHTSPEED, G502 X PLUS, G604, G703, G903 | No |
+| Other mice | MX Master, MX Master 2S, 3, 3S, and 4, MX Anywhere 2, 2S, and 3, MX Vertical, MX Ergo, ERGO M575, Lift, Signature M550 and M650, Pebble M350, M720 Triathlon, M705 Marathon, M585, M590, M510, M325, M185 | No |
+| Gaming keyboards | G915, G915 TKL, G515 LIGHTSPEED TKL, G613 | No |
+| Other keyboards | MX Keys, MX Keys S, MX Keys Mini, MX Mechanical, MX Mechanical Mini, Craft, POP Keys, Alto Keys K98M, K780, K800, K400 Plus, K380, K270 | No |
+
+Some names are shorter in the panel, because the receiver stores its own. For example, the G PRO X SUPERLIGHT appears as **Logitech PRO X**, and the G PRO X SUPERLIGHT 2 as **Logitech PRO X 2**. A device that connects over Bluetooth appears if Windows shows its battery level.
+
+The small receiver `046D:C542`, which comes with some basic mice, has no way to ask for the battery.
 
 Most models report a percentage. Some gaming mice report a voltage, which Tray Battery turns into an estimate. Some older models report only one of four levels.
 
@@ -115,6 +126,8 @@ The Cloud III, the Cloud II Core, and the Cloud Flight 2 say that a cable is con
 | ASUS TX Gaming Mouse | USB receiver | No |
 | ASUS TX Gaming Mouse Mini | USB receiver or USB cable | No |
 
+Logitech mice have [their own table](#logitech-mice-and-keyboards).
+
 The Razer HyperPolling Wireless Dongle has its own entry, because the mouse on it doesn't say which model it is. A Razer mouse and keyboard that share one receiver appear as two devices. So do an ASUS mouse and keyboard that share a ROG Omni Receiver.
 
 The ROG Pugio II, the ROG Strix Carry, and other older ASUS mice report their charge in steps of 25%.
@@ -179,6 +192,8 @@ The ROG Pugio II, the ROG Strix Carry, and other older ASUS mice report their ch
 | WEIKAV MAX102 | USB receiver | No |
 | WEIKAV NUT65 | USB receiver | No |
 | WEIKAV NUT108 | USB receiver | No |
+
+Logitech keyboards have [their own table](#logitech-mice-and-keyboards).
 
 The keyboards that are not from ASUS or Razer report their battery only while they use their USB receiver in the 2.4 GHz mode. Over Bluetooth, they appear if Windows shows their battery level. They don't say whether they charge.
 

@@ -15,6 +15,9 @@ use crate::reading::{Connection, Unit};
 
 /// Logi Bolt receivers keep the pairings in other entries than the rest.
 const BOLT: u16 = 0xc548;
+/// The receiver of the PRO X2 SUPERSTRIKE has features of its own and keeps no
+/// pairings. It passes requests for the first slot on to its mouse.
+const SUPERSTRIKE: u16 = 0xc54f;
 
 /// Identifies one physical device, on a receiver and on a cable. Use it only
 /// for that, and never store it.
@@ -45,6 +48,15 @@ pub(in crate::drivers) fn scan(
     let mut cables = Vec::new();
     for product in products(interfaces) {
         with_channel(&product, |channel| {
+            if product.id == SUPERSTRIKE {
+                let mouse = Target::slot(1);
+                if let Some(device) = name(channel, mouse).filter(|device| !is_off(device))
+                    && let Some(status) = battery::read(channel, mouse)
+                {
+                    add(device, Connection::Wireless, status);
+                }
+                return;
+            }
             match battery::read_direct(channel) {
                 // Only receivers have no features.
                 Err(Failure::NoFeatures) => {
@@ -391,17 +403,40 @@ mod tests {
     }
 
     #[test]
+    fn a_receiver_can_pass_requests_to_its_only_mouse() {
+        let receiver = || {
+            fake(
+                "hid#vid_046d&pid_c54f&mi_02",
+                |target, question, first| match target {
+                    1 => Ok(device(question, first, 70)),
+                    _ => panic!("the receiver was asked {question:x?}"),
+                },
+            )
+        };
+        let mouse = "Logitech Wireless Mouse MX Master 3";
+        assert_eq!(
+            texts(&receiver(), ""),
+            [format!("{mouse} (Wireless): 70% · Not charging")]
+        );
+        assert_eq!(texts(&receiver(), mouse), [""; 0]);
+    }
+
+    #[test]
     fn a_mouse_on_its_cable_keeps_its_name() {
-        let cable = || {
-            fake("hid#vid_046d&pid_c095&mi_02", |target, question, first| {
+        let on_cable = |product| {
+            let path = format!("hid#vid_046d&pid_{product}&mi_02");
+            fake(&path, |target, question, first| {
                 assert_eq!(target, 0xff);
                 Ok(device(question, first, 90))
             })
         };
-        assert_eq!(
-            texts(&cable(), ""),
-            ["Logitech Wireless Mouse MX Master 3 (USB): 90% · Not charging"]
-        );
+        // The G502 X PLUS, the G305 X, the SUPERSTRIKE, and the Alto Keys.
+        for product in ["c095", "c0a4", "c0a9", "c36d"] {
+            assert_eq!(
+                texts(&on_cable(product), ""),
+                ["Logitech Wireless Mouse MX Master 3 (USB): 90% · Not charging"]
+            );
+        }
         // The receiver knows the serial number. Its mouse has left.
         let receiver = fake(
             "hid#vid_046d&pid_c547&mi_02",
@@ -410,7 +445,7 @@ mod tests {
                 _ => unifying(target, question, first),
             },
         );
-        let interfaces: Vec<_> = cable().into_iter().chain(receiver).collect();
+        let interfaces: Vec<_> = on_cable("c095").into_iter().chain(receiver).collect();
         assert_eq!(
             texts(&interfaces, ""),
             [
